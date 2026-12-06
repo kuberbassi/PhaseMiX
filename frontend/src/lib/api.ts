@@ -1,6 +1,15 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { DevicesResponse, Meters, MixerState, Role, StatusPayload, Telemetry } from "@/types/mixer";
+import type {
+  DevicesResponse,
+  Meters,
+  MixerState,
+  Role,
+  StatusPayload,
+  Telemetry,
+  UpdateInfo,
+  UpdateProgress,
+} from "@/types/mixer";
 
 export interface FastMetersResponse {
   running: boolean;
@@ -80,6 +89,33 @@ export const mixerApi = {
     IS_TAURI ? invoke<boolean>("get_autostart") : Promise.resolve(false),
   setAutostart: (enabled: boolean) =>
     IS_TAURI ? invoke<boolean>("set_autostart", { enabled }) : Promise.resolve(false),
+  getAppVersion: () =>
+    IS_TAURI ? invoke<string>("get_app_version") : Promise.resolve("3.8.0"),
+  getAutoUpdate: () =>
+    IS_TAURI ? invoke<boolean>("get_auto_update") : Promise.resolve(true),
+  setAutoUpdate: (enabled: boolean) =>
+    IS_TAURI ? invoke<boolean>("set_auto_update", { enabled }) : Promise.resolve(enabled),
+  getCachedUpdate: () =>
+    IS_TAURI ? invoke<UpdateInfo | null>("get_cached_update") : Promise.resolve(null),
+  checkForUpdate: () =>
+    IS_TAURI
+      ? invoke<UpdateInfo>("check_for_update")
+      : Promise.resolve<UpdateInfo>({
+          currentVersion: "3.8.0",
+          latestVersion: "3.8.0",
+          updateAvailable: false,
+          releaseUrl: "https://github.com/kuberbassi/PhaseMiX/releases",
+          assetSize: 0,
+          notes: "",
+        }),
+  installUpdate: () =>
+    IS_TAURI ? invoke<void>("install_update") : Promise.resolve(),
+  openExternalUrl: (url: string) =>
+    IS_TAURI
+      ? invoke<void>("open_external_url", { url })
+      : Promise.resolve().then(() => {
+          window.open(url, "_blank", "noopener,noreferrer");
+        }),
   calibrateSyncDelay: () =>
     IS_TAURI
       ? invoke<CalibrationResult>("calibrate_sync_delay")
@@ -129,5 +165,50 @@ export async function subscribeToastEvent(
   if (!IS_TAURI) return () => {};
   return await listen<ToastEvent>("phasemix:toast", (event) => {
     onToast(event.payload);
+  });
+}
+
+export async function subscribeMinimizedEvent(
+  onMinimized: (minimized: boolean) => void
+): Promise<() => void> {
+  if (!IS_TAURI) return () => {};
+  return await listen<boolean>("phasemix:minimized", (event) => {
+    onMinimized(Boolean(event.payload));
+  });
+}
+
+export async function subscribeAutostartEvent(
+  onAutostart: (enabled: boolean) => void
+): Promise<() => void> {
+  if (!IS_TAURI) return () => {};
+  return await listen<boolean>("phasemix:autostart", (event) => {
+    onAutostart(Boolean(event.payload));
+  });
+}
+
+export async function subscribeAutoUpdateEvent(
+  onAutoUpdate: (enabled: boolean) => void
+): Promise<() => void> {
+  if (!IS_TAURI) return () => {};
+  return await listen<boolean>("phasemix:auto-update", (event) => {
+    onAutoUpdate(Boolean(event.payload));
+  });
+}
+
+export async function subscribeUpdateAvailableEvent(
+  onUpdate: (info: UpdateInfo) => void
+): Promise<() => void> {
+  if (!IS_TAURI) return () => {};
+  return await listen<UpdateInfo>("phasemix:update-available", (event) => {
+    onUpdate(event.payload);
+  });
+}
+
+export async function subscribeUpdateProgressEvent(
+  onProgress: (progress: UpdateProgress) => void
+): Promise<() => void> {
+  if (!IS_TAURI) return () => {};
+  return await listen<UpdateProgress>("phasemix:update-progress", (event) => {
+    onProgress(event.payload);
   });
 }

@@ -44,10 +44,15 @@ import WarmTooltip, { WarmTooltipGroup } from "@/components/WarmTooltip";
 import {
   IS_TAURI,
   mixerApi,
+  subscribeAutoUpdateEvent,
+  subscribeAutostartEvent,
   subscribeDevicesEvent,
   subscribeMetersEvent,
+  subscribeMinimizedEvent,
   subscribeMixerEvent,
   subscribeToastEvent,
+  subscribeUpdateAvailableEvent,
+  subscribeUpdateProgressEvent,
   type FastMetersResponse,
   type ToastEvent,
 } from "@/lib/api";
@@ -59,6 +64,8 @@ import {
   type PositionPreset,
   type Role,
   type StatusPayload,
+  type UpdateInfo,
+  type UpdateProgress,
 } from "@/types/mixer";
 
 const Aurora = lazy(() => import("@/components/Aurora"));
@@ -153,7 +160,15 @@ export function App() {
   const [systemDrawerOpen, setSystemDrawerOpen] = useState(false);
   const [stageOpen, setStageOpen] = useState(true);
   const [offline, setOffline] = useState(false);
+  const [windowMinimized, setWindowMinimized] = useState(false);
   const [autostart, setAutostart] = useState(false);
+  const [appVersion, setAppVersion] = useState("3.8.0");
+  const [autoUpdate, setAutoUpdate] = useState(true);
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<UpdateProgress | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
   const [calibrating, setCalibrating] = useState(false);
   const [calStatus, setCalStatus] = useState<string | null>(null);
   const [calError, setCalError] = useState(false);
@@ -244,9 +259,18 @@ export function App() {
     void (async () => {
       await refreshDevices();
       try {
-        const [st, auto] = await Promise.all([mixerApi.getState(), mixerApi.getAutostart()]);
+        const [st, auto, ver, updEnabled, cachedUpd] = await Promise.all([
+          mixerApi.getState(),
+          mixerApi.getAutostart(),
+          mixerApi.getAppVersion(),
+          mixerApi.getAutoUpdate(),
+          mixerApi.getCachedUpdate(),
+        ]);
         applyFullPayload(st, true);
         setAutostart(auto);
+        setAppVersion(ver);
+        setAutoUpdate(updEnabled);
+        if (cachedUpd) setUpdateInfo(cachedUpd);
       } catch {
         // Ignore initial miss
       }
@@ -336,6 +360,11 @@ export function App() {
       let unlistenMixer: (() => void) | null = null;
       let unlistenDevices: (() => void) | null = null;
       let unlistenToast: (() => void) | null = null;
+      let unlistenMinimized: (() => void) | null = null;
+      let unlistenAutostart: (() => void) | null = null;
+      let unlistenAutoUpdate: (() => void) | null = null;
+      let unlistenUpdateAvailable: (() => void) | null = null;
+      let unlistenUpdateProgress: (() => void) | null = null;
       void subscribeMetersEvent(handleMeters).then((fn) => {
         if (alive) {
           unlistenMeters = fn;
@@ -377,8 +406,66 @@ export function App() {
           fn();
         }
       });
+      void subscribeMinimizedEvent((min) => {
+        if (!alive) return;
+        setWindowMinimized(min);
+        if (!min) {
+          void mixerApi.getMeters().then(handleMeters).catch(() => {});
+        }
+      }).then((fn) => {
+        if (alive) {
+          unlistenMinimized = fn;
+        } else {
+          fn();
+        }
+      });
+      void subscribeAutostartEvent((enabled) => {
+        if (!alive) return;
+        setAutostart(enabled);
+      }).then((fn) => {
+        if (alive) {
+          unlistenAutostart = fn;
+        } else {
+          fn();
+        }
+      });
+      void subscribeAutoUpdateEvent((enabled) => {
+        if (!alive) return;
+        setAutoUpdate(enabled);
+      }).then((fn) => {
+        if (alive) {
+          unlistenAutoUpdate = fn;
+        } else {
+          fn();
+        }
+      });
+      void subscribeUpdateAvailableEvent((info) => {
+        if (!alive) return;
+        setUpdateInfo(info);
+        setUpdateError(null);
+      }).then((fn) => {
+        if (alive) {
+          unlistenUpdateAvailable = fn;
+        } else {
+          fn();
+        }
+      });
+      void subscribeUpdateProgressEvent((progress) => {
+        if (!alive) return;
+        setInstallingUpdate(true);
+        setUpdateProgress(progress);
+      }).then((fn) => {
+        if (alive) {
+          unlistenUpdateProgress = fn;
+        } else {
+          fn();
+        }
+      });
       const onVis = () => {
-        if (!document.hidden && alive) {
+        if (document.hidden) {
+          setWindowMinimized(true);
+        } else if (alive) {
+          setWindowMinimized(false);
           void mixerApi.getMeters().then(handleMeters).catch(() => {});
         }
       };
@@ -390,6 +477,11 @@ export function App() {
         unlistenMixer?.();
         unlistenDevices?.();
         unlistenToast?.();
+        unlistenMinimized?.();
+        unlistenAutostart?.();
+        unlistenAutoUpdate?.();
+        unlistenUpdateAvailable?.();
+        unlistenUpdateProgress?.();
       };
     }
 
@@ -661,6 +753,63 @@ export function App() {
     }
   }, []);
 
+  const toggleAutoUpdate = useCallback(async (enabled: boolean) => {
+    setAutoUpdate(enabled);
+    try {
+      const actual = await mixerApi.setAutoUpdate(enabled);
+      setAutoUpdate(actual);
+    } catch {
+      setAutoUpdate(!enabled);
+    }
+  }, []);
+
+  const handleCheckUpdate = useCallback(async () => {
+    if (checkingUpdate || installingUpdate) return;
+    setCheckingUpdate(true);
+    setUpdateError(null);
+    try {
+      const info = await mixerApi.checkForUpdate();
+      setUpdateInfo(info);
+      showToast(
+        info.updateAvailable
+          ? `Update available: v${info.latestVersion}`
+          : `PhaseMiX v${info.currentVersion} is up to date`,
+        info.updateAvailable ? "info" : "success"
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Update check failed";
+      setUpdateError(msg);
+      showToast(msg, "warn");
+    } finally {
+      setCheckingUpdate(false);
+    }
+  }, [checkingUpdate, installingUpdate, showToast]);
+
+  const handleInstallUpdate = useCallback(async () => {
+    if (installingUpdate) return;
+    setInstallingUpdate(true);
+    setUpdateError(null);
+    setUpdateProgress({
+      stage: "downloading",
+      downloadedBytes: 0,
+      totalBytes: updateInfo?.assetSize ?? 0,
+      percent: 0,
+    });
+    try {
+      await mixerApi.installUpdate();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Update install failed";
+      setInstallingUpdate(false);
+      setUpdateProgress(null);
+      setUpdateError(msg);
+      showToast(msg, "warn");
+    }
+  }, [installingUpdate, updateInfo?.assetSize, showToast]);
+
+  const handleOpenReleasePage = useCallback((url: string) => {
+    void mixerApi.openExternalUrl(url).catch(() => {});
+  }, []);
+
   const handleAutoCalibrate = useCallback(async () => {
     if (calibrating) return;
     setCalibrating(true);
@@ -914,6 +1063,7 @@ export function App() {
                     dpr={perfMode === "studio" ? 0.75 : 0.45}
                     layers={2}
                     targetFps={perfMode === "studio" ? 45 : 24}
+                    paused={windowMinimized}
                     mouseInteraction={false}
                   />
                 </Suspense>
@@ -1185,7 +1335,7 @@ export function App() {
                           >
                             <div className="inline-flex shrink-0">
                               <LiveOrbBadge
-                                gpuEnabled={perfMode !== "eco"}
+                                gpuEnabled={perfMode !== "eco" && !windowMinimized}
                                 muted={mixer.master_mute}
                                 onToggleMute={() => patchMixer({ master_mute: !mixer.master_mute })}
                               />
@@ -1279,11 +1429,22 @@ export function App() {
                           <SystemProtectionDrawer
                             mixer={mixer}
                             autostart={autostart}
+                            appVersion={appVersion}
+                            autoUpdate={autoUpdate}
+                            updateInfo={updateInfo}
+                            checkingUpdate={checkingUpdate}
+                            installingUpdate={installingUpdate}
+                            updateProgress={updateProgress}
+                            updateError={updateError}
                             calibrating={calibrating}
                             calStatus={calStatus}
                             calError={calError}
                             onPatch={patchMixer}
                             onToggleAutostart={(c) => void toggleAutostart(c)}
+                            onToggleAutoUpdate={(c) => void toggleAutoUpdate(c)}
+                            onCheckUpdate={() => void handleCheckUpdate()}
+                            onInstallUpdate={() => void handleInstallUpdate()}
+                            onOpenReleasePage={handleOpenReleasePage}
                             onAutoCalibrate={() => void handleAutoCalibrate()}
                             onExportProfile={() => void handleExportProfile()}
                             onImportProfile={() => void handleImportProfile()}
@@ -1548,7 +1709,7 @@ export function App() {
                           <SpeakerStage3D
                             mixer={mixer}
                             targetFps={perfMode === "eco" ? 24 : 60}
-                            paused={!stageOpen || compactMode}
+                            paused={!stageOpen || compactMode || windowMinimized}
                             intexIsWireless={intexIsWireless}
                             showThirdSpeaker={showThirdSpeaker}
                             onSoloRole={handle3dSolo}

@@ -749,12 +749,29 @@ pub struct DevicesResponse {
     pub default_output_is_virtual: bool,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 struct PersistedConfig {
     mixer: MixerState,
     devices: SelectedNames,
     win_device_vols: HashMap<String, f64>,
+    #[serde(default = "default_true")]
+    auto_update: bool,
+}
+
+impl Default for PersistedConfig {
+    fn default() -> Self {
+        Self {
+            mixer: MixerState::default(),
+            devices: SelectedNames::default(),
+            win_device_vols: HashMap::new(),
+            auto_update: true,
+        }
+    }
 }
 
 struct SharedRing {
@@ -1277,6 +1294,7 @@ struct EngineInner {
     selected_names: RwLock<SelectedNames>,
     preferred_names: RwLock<SelectedNames>,
     win_device_vols: RwLock<HashMap<String, f64>>,
+    auto_update: AtomicBool,
     meters: RwLock<Meters>,
     telemetry: RwLock<Telemetry>,
     ring: Mutex<SharedRing>,
@@ -1389,6 +1407,7 @@ impl AudioRouterEngine {
             selected_names: RwLock::new(SelectedNames::default()),
             preferred_names: RwLock::new(SelectedNames::default()),
             win_device_vols: RwLock::new(HashMap::new()),
+            auto_update: AtomicBool::new(true),
             meters: RwLock::new(Meters::default()),
             telemetry: RwLock::new(Telemetry::default()),
             ring: Mutex::new(SharedRing::new()),
@@ -1489,6 +1508,7 @@ impl AudioRouterEngine {
         *inner.selected_names.write() = devs.clone();
         *inner.preferred_names.write() = devs;
         *inner.win_device_vols.write() = sanitize_win_vol_map(parsed.win_device_vols);
+        inner.auto_update.store(parsed.auto_update, Ordering::Relaxed);
     }
 
     fn save_config_now(inner: &EngineInner) {
@@ -1496,6 +1516,7 @@ impl AudioRouterEngine {
             mixer: inner.mixer.read().clone(),
             devices: inner.preferred_names.read().clone(),
             win_device_vols: inner.win_device_vols.read().clone(),
+            auto_update: inner.auto_update.load(Ordering::Relaxed),
         };
         let Ok(json) = serde_json::to_string_pretty(&payload) else {
             return;
@@ -1743,8 +1764,32 @@ impl AudioRouterEngine {
             mixer: self.inner.mixer.read().clone(),
             devices: self.inner.preferred_names.read().clone(),
             win_device_vols: self.inner.win_device_vols.read().clone(),
+            auto_update: self.inner.auto_update.load(Ordering::Relaxed),
         };
         serde_json::to_string_pretty(&payload).map_err(|e| format!("{e}"))
+    }
+
+    pub fn get_auto_update(&self) -> bool {
+        self.inner.auto_update.load(Ordering::Relaxed)
+    }
+
+    pub fn set_auto_update(&self, enabled: bool) -> bool {
+        self.inner.auto_update.store(enabled, Ordering::Relaxed);
+        Self::save_config_now(&self.inner);
+        enabled
+    }
+
+    pub fn config_dir(&self) -> PathBuf {
+        self.inner
+            .config_path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .map(std::path::Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from("."))
+    }
+
+    pub fn save_now(&self) {
+        Self::save_config_now(&self.inner);
     }
 
     pub fn import_profile_json(&self, raw: &str) -> Result<StatusPayload, String> {

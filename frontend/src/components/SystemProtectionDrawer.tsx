@@ -1,9 +1,12 @@
 import { memo, useEffect, useState } from "react";
 import {
   ArrowCounterClockwise,
+  ArrowsClockwise,
   ArrowsLeftRight,
+  CheckCircle,
   DownloadSimple,
   Keyboard,
+  LinkSimple,
   Metronome,
   Microphone,
   Stop,
@@ -13,16 +16,27 @@ import {
 import CometDial from "@/components/CometDial";
 import SquishSwitch from "@/components/SquishSwitch";
 import WarmTooltip from "@/components/WarmTooltip";
-import type { MixerState } from "@/types/mixer";
+import type { MixerState, UpdateInfo, UpdateProgress } from "@/types/mixer";
 
 interface SystemProtectionDrawerProps {
   mixer: MixerState;
   autostart: boolean;
+  appVersion: string;
+  autoUpdate: boolean;
+  updateInfo: UpdateInfo | null;
+  checkingUpdate: boolean;
+  installingUpdate: boolean;
+  updateProgress: UpdateProgress | null;
+  updateError: string | null;
   calibrating: boolean;
   calStatus: string | null;
   calError: boolean;
   onPatch: (patch: Partial<MixerState>) => void;
   onToggleAutostart: (enabled: boolean) => void;
+  onToggleAutoUpdate: (enabled: boolean) => void;
+  onCheckUpdate: () => void;
+  onInstallUpdate: () => void;
+  onOpenReleasePage: (url: string) => void;
   onAutoCalibrate: () => void;
   onExportProfile: () => void;
   onImportProfile: () => void;
@@ -32,11 +46,22 @@ interface SystemProtectionDrawerProps {
 export const SystemProtectionDrawer = memo(function SystemProtectionDrawer({
   mixer,
   autostart,
+  appVersion,
+  autoUpdate,
+  updateInfo,
+  checkingUpdate,
+  installingUpdate,
+  updateProgress,
+  updateError,
   calibrating,
   calStatus,
   calError,
   onPatch,
   onToggleAutostart,
+  onToggleAutoUpdate,
+  onCheckUpdate,
+  onInstallUpdate,
+  onOpenReleasePage,
   onAutoCalibrate,
   onExportProfile,
   onImportProfile,
@@ -371,6 +396,117 @@ export const SystemProtectionDrawer = memo(function SystemProtectionDrawer({
             </button>
           </WarmTooltip>
         </div>
+      </div>
+
+      {/* SOFTWARE UPDATES & VERSION BAR */}
+      <div className="mt-3 flex flex-col gap-2 rounded-xl border border-white/[0.05] bg-[#121317] px-3 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-md border border-white/[0.07] bg-[#191b22] px-2 py-0.5 font-mono text-[10.5px] font-medium text-zinc-200">
+              v{appVersion}
+            </span>
+            {updateInfo?.updateAvailable ? (
+              <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/35 bg-emerald-500/15 px-2 py-0.5 text-[10.5px] font-medium text-emerald-300">
+                <CheckCircle size={12} weight="fill" />
+                v{updateInfo.latestVersion} available
+              </span>
+            ) : updateInfo ? (
+              <span className="text-[11px] text-zinc-500">Up to date</span>
+            ) : (
+              <span className="text-[11px] text-zinc-500">GitHub Releases Auto-Updater</span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <WarmTooltip
+              content="Automatically check & apply verified GitHub Release updates"
+              surfaceColor="#242730"
+              inkColor="#f4f5f7"
+              size="sm"
+            >
+              <div className="flex items-center gap-1.5 rounded-lg border border-white/[0.05] bg-[#16181e] px-2 py-1">
+                <span className="text-[11px] font-medium text-zinc-300">Auto-Update</span>
+                <SquishSwitch
+                  checked={autoUpdate}
+                  width={32}
+                  height={18}
+                  trackColor="#2e3139"
+                  trackOnColor="#22c55e"
+                  onChange={onToggleAutoUpdate}
+                />
+              </div>
+            </WarmTooltip>
+
+            {updateInfo?.updateAvailable ? (
+              <button
+                type="button"
+                disabled={installingUpdate}
+                onClick={onInstallUpdate}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 transition hover:bg-emerald-500/30 disabled:cursor-wait disabled:opacity-65"
+              >
+                <DownloadSimple size={13} />
+                {installingUpdate
+                  ? updateProgress
+                    ? `${updateProgress.stage === "verifying" ? "Verifying" : updateProgress.stage === "launching" ? "Launching" : "Downloading"} ${updateProgress.percent}%`
+                    : "Preparing..."
+                  : `Install v${updateInfo.latestVersion}`}
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={checkingUpdate || installingUpdate}
+                onClick={onCheckUpdate}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.07] bg-[#1e2027] px-2.5 py-1 text-[11px] font-medium text-zinc-200 transition hover:bg-[#292c36] disabled:cursor-wait disabled:opacity-60"
+              >
+                <ArrowsClockwise size={13} className={checkingUpdate ? "animate-spin" : ""} />
+                {checkingUpdate ? "Checking..." : "Check for Updates"}
+              </button>
+            )}
+
+            <WarmTooltip
+              content="Open PhaseMiX releases on GitHub"
+              surfaceColor="#242730"
+              inkColor="#f4f5f7"
+              size="sm"
+            >
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenReleasePage(
+                    updateInfo?.releaseUrl ?? "https://github.com/kuberbassi/PhaseMiX/releases"
+                  )
+                }
+                className="inline-flex items-center gap-1 rounded-lg border border-white/[0.07] bg-[#1e2027] px-2 py-1 text-[11px] font-medium text-zinc-300 transition hover:bg-[#292c36] hover:text-white"
+              >
+                <LinkSimple size={12} />
+                Releases
+              </button>
+            </WarmTooltip>
+          </div>
+        </div>
+
+        {installingUpdate && updateProgress && (
+          <div className="flex flex-col gap-1">
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
+              <div
+                className="h-full rounded-full bg-emerald-400 transition-[width] duration-200"
+                style={{ width: `${Math.min(100, Math.max(4, updateProgress.percent))}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        {updateError && (
+          <div className="rounded-lg bg-rose-500/10 px-2.5 py-1 text-[11px] text-rose-300">
+            {updateError}
+          </div>
+        )}
+
+        {!installingUpdate && updateInfo?.updateAvailable && updateInfo.notes && (
+          <div className="line-clamp-2 rounded-lg border border-white/[0.04] bg-[#16181e]/75 px-2.5 py-1.5 text-[11px] leading-relaxed text-zinc-400">
+            {updateInfo.notes}
+          </div>
+        )}
       </div>
     </div>
   );

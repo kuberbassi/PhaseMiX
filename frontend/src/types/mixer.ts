@@ -143,6 +143,25 @@ export interface PositionPreset {
   layout: StageLayout;
 }
 
+export interface UpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  updateAvailable: boolean;
+  releaseUrl: string;
+  downloadUrl?: string | null;
+  assetName?: string | null;
+  assetSize: number;
+  sha256Digest?: string | null;
+  notes: string;
+}
+
+export interface UpdateProgress {
+  stage: "downloading" | "verifying" | "launching" | string;
+  downloadedBytes: number;
+  totalBytes: number;
+  percent: number;
+}
+
 export const POSITION_PRESETS: PositionPreset[] = [
   {
     id: "desk_triangle",

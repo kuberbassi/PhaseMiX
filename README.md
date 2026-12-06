@@ -42,6 +42,7 @@ flowchart LR
 | **Ear-Safe Protection** | Prevents sudden system volume blasts or clipping | Master cap (`15–200%`), hold-release PeakGuard (`-3 dB` day / `-15 dB` night) |
 | **Responsive UI & 3D Stage** | Container-responsive console (`720×560` min), 4.2/5.2 3D physics, click-to-solo, dock mode | `Desk 4.2`, `Cinema 4.2`, `Wide Room 4.2`, `Night Safe`, `Offset 4.2`, `Pure Flat 4.2` |
 | **Windows & Bluetooth Gain Sync** | Dedicated BT master curve, session unity, saved HW levels, 1 ms timer lock, hot-plug BT | `wireless_master_gain`, `1–2%` media keys, `70 ms` BT / `35 ms` wired slack |
+| **Tray Core, Memory Optimizer & Auto-Update** | Single-click tray menu (L/R), double-click full-screen, WebView2 trim, WinHTTP SHA-256 updater | `--tray` & `[X]` unload, `LOW` memory target on minimize, NSIS `/P /UPDATE /R` |
 
 ---
 
@@ -104,7 +105,7 @@ flowchart LR
 
 | Layer | Architecture | Details |
 | :--- | :--- | :--- |
-| **Desktop Shell & IPC** | Rust + Tauri v2 | Zero-HTTP IPC commands, `16 ms` (`60 Hz`) live meter push, system tray, single-instance lock |
+| **Desktop Shell & IPC** | Rust + Tauri v2 | Zero-HTTP IPC commands, `16 ms` (`60 Hz`) live meter push (paused when minimized), WinHTTP SHA-256 updater, single/double-click tray UX, `ICoreWebView2_19` memory trim |
 | **Audio Routing** | Native WASAPI (`wasapi` + `windows` crates) | Lockless `SharedRing`, `1.5 ms` phase lock, `±400 ppm` drift sync, BT auto-reconnect |
 | **DSP Pipeline** | Pure Rust (`src-tauri/src/dsp.rs`) | Direct Form II transposed biquads, Windows perceptual curve, hold-release `PeakGuard` |
 | **Frontend & 3D** | React 19 · TypeScript · Tailwind v4 · Three.js | Phosphor Icons, WebGL Aurora, 60 FPS 3D stage orbit view |
@@ -113,7 +114,7 @@ flowchart LR
 
 ## Windows Installer & Desktop App
 
-Run `PhaseMiX-Setup.exe` (NSIS, current-user install) for a standalone Edge WebView2 window with native tray controls, single-instance focus restore, and config stored in `%APPDATA%\PhaseMiX\config.json`.
+Run `PhaseMiX-Setup.exe` (NSIS, current-user install) for a standalone Edge WebView2 window with native tray controls (single-click Left/Right opens menu; double-click opens full-screen), automatic verified GitHub Release updates, single-instance focus restore, and config stored in `%APPDATA%\PhaseMiX\config.json`.
 
 To build the `.exe` installer from source (from the repository root):
 
