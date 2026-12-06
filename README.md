@@ -10,7 +10,12 @@
 ![Engine](https://img.shields.io/badge/Audio-WASAPI%20Loopback%2048kHz-181a20?style=flat-square)
 ![UI](https://img.shields.io/badge/UI-React%2019%20%2B%20Three.js-181a20?style=flat-square&logo=react&logoColor=61DAFB)
 ![Core](https://img.shields.io/badge/Core-Rust%20%2B%20Tauri%20v2-22c55e?style=flat-square&logo=rust&logoColor=white)
+[![Release](https://img.shields.io/github/v/release/kuberbassi/PhaseMiX?style=flat-square&color=22c55e&label=Download)](https://github.com/kuberbassi/PhaseMiX/releases/latest)
 ![License](https://img.shields.io/badge/License-MIT-181a20?style=flat-square)
+
+<br />
+
+[**Download PhaseMiX-Setup.exe (Latest Windows Installer)**](https://github.com/kuberbassi/PhaseMiX/releases/latest) · [Release Notes](https://github.com/kuberbassi/PhaseMiX/releases)
 
 </div>
 
@@ -112,9 +117,22 @@ flowchart LR
 
 ---
 
+## Tray Controls, Hotkeys & Resource Efficiency
+
+- **Taskbar Tray Behavior:**
+  - **Single-Click (Left or Right):** Opens the tray menu (`Open PhaseMiX`, `Sound Presets`, `Mute / Unmute All`, `Start with Windows`, `Automatic Updates`, `Check for Updates`, current `PhaseMiX v...` version, `GitHub Repository`, and `Quit PhaseMiX`).
+  - **Double-Click:** Restores or launches the PhaseMiX interface **maximized (full-screen)**.
+- **Global Hotkeys:** `Ctrl+Alt+M` (Mute / Unmute All) · `Ctrl+Alt+P` (Cycle Preset) · `Ctrl+Alt+N` (Toggle Night Ear-Safe).
+- **WebView2 & Idle Power Management:**
+  - Bounds Edge WebView2 disk/media caches (`40 MiB` each) and disables BackForwardCache at startup.
+  - Minimizing pauses `60 Hz` meter IPC and WebGL animations (`Aurora`, `LiveOrbBadge`, `SpeakerStage3D`), switches WebView2 to `COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW` (`ICoreWebView2_19`), and trims PhaseMiX + child `msedgewebview2.exe` working sets; closing `[X]` while audio is active unloads WebView2 completely while keeping WASAPI `Pro Audio` threads running unthrottled.
+- **Native GitHub Auto-Updater:** Checks GitHub Releases via Windows `WinHTTP` (`3.5 s` after startup and every `6 hours` when `Automatic Updates` is enabled), streams installers in `32 KB` chunks, verifies the `MZ` header and SHA-256 digest, saves config and stops the audio engine cleanly, runs NSIS (`/P /UPDATE /R`), and cleans `%APPDATA%\PhaseMiX\updates\` on next start.
+
+---
+
 ## Windows Installer & Desktop App
 
-Run `PhaseMiX-Setup.exe` (NSIS, current-user install) for a standalone Edge WebView2 window with native tray controls (single-click Left/Right opens menu; double-click opens full-screen), automatic verified GitHub Release updates, single-instance focus restore, and config stored in `%APPDATA%\PhaseMiX\config.json`.
+Download the latest [**PhaseMiX-Setup.exe**](https://github.com/kuberbassi/PhaseMiX/releases/latest) (NSIS, current-user install) for a standalone Edge WebView2 window with native tray controls, automatic verified GitHub Release updates, single-instance focus restore, and config stored in `%APPDATA%\PhaseMiX\config.json`.
 
 To build the `.exe` installer from source (from the repository root):
 
