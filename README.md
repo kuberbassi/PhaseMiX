@@ -11,7 +11,7 @@
 ![Frontend](https://img.shields.io/badge/UI-React%2019%20%2B%20Three.js-181a20?style=flat-square&logo=react&logoColor=61DAFB)
 ![Backend](https://img.shields.io/badge/Rust-Tauri%20v2-22c55e?style=flat-square&logo=rust&logoColor=white)
 [![Download Latest](https://img.shields.io/github/v/release/kuberbassi/PhaseMiX?style=flat-square&color=22c55e&label=Download)](https://github.com/kuberbassi/PhaseMiX/releases/latest)
-![License](https://img.shields.io/badge/License-MIT-181a20?style=flat-square)
+![License](https://img.shields.io/badge/License-GPL--3.0--only-181a20?style=flat-square)
 
 <br />
 
@@ -148,5 +148,8 @@ npm --prefix frontend install
 ---
 
 <div align="center">
-Released under the <a href="LICENSE">MIT License</a> · Free to use, mod, and share.
+Released under the <a href="LICENSE">GPL-3.0-only</a> · Free to use, mod, and share.
 </div>
+
+
+Copyright © 2026 kuberbassi. Original project source code is licensed under the [GNU General Public License v3.0 only](LICENSE). Third-party components and assets retain their own licenses and notices.
