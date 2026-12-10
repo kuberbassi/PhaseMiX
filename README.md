@@ -4,7 +4,7 @@
 
 # PhaseMiX
 
-**Play Windows audio through wired, Bluetooth, and built-in laptop speakers at the same time — in sync.**
+**Route Windows audio to multiple outputs and adjust their timing for more coherent playback.**
 
 ![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0f1014?style=flat-square&logo=windows&logoColor=white)
 ![Audio Engine](https://img.shields.io/badge/WASAPI-48%20kHz%20Loopback-181a20?style=flat-square)
@@ -21,30 +21,40 @@
 
 ---
 
-## How It Works
+## The synchronization problem
+
+Independent Windows playback devices have different buffering and latency, and their clocks can drift. PhaseMiX captures Windows audio from a selected loopback device and routes it to multiple outputs. Per-output delay and continuous drift correction help bring those paths closer together; results depend on the devices, room, microphone position and network or Bluetooth conditions. This is not a guarantee of sample-perfect synchronization.
 
 ```mermaid
 flowchart LR
-    WIN["🎧 Windows Audio\n48 kHz Virtual Cable"] --> RING["🔄 Shared Ring Buffer\nPer-Speaker Delay · Drift Sync"]
-
-    RING --> C1["🔊 Primary 2.2 (AUX or BT)\nWidth · Balance · BT Gain Curve · 3-Band EQ"]
-    RING --> C2["💻 Built-In 2.0 (Laptop)\nHPF / LPF · Phase 180° · 3-Band EQ"]
-    RING --> C3["➕ Optional 3rd Speaker\nMono / Vocal / Side · 3-Band EQ"]
-
-    C1 --> L["PeakGuard Limiter"]
-    C2 --> L
-    C3 --> L
+    CAP["WASAPI loopback capture"] --> RING["Shared audio ring buffer"]
+    RING --> P["Primary output: delay and DSP"]
+    RING --> B["Built-in output: delay and DSP"]
+    RING --> X["Optional output: delay and DSP"]
+    P --> OUT["Output devices"]
+    B --> OUT
+    X --> OUT
 ```
+
+Capture writes audio to a shared four-second ring buffer. Output threads read at independent positions with a timing cushion, per-device delay and drift correction. Per-output processing includes EQ, filtering, phase, gain and channel controls; master controls and PeakGuard limit output separately. Device buffering and Bluetooth delay still affect the result.
+
+### Microphone calibration
+
+With routing active and both outputs assigned, Auto-Align plays two calibration chirps through each output and records the default microphone. A quadrature matched filter estimates the four arrivals. The engine checks signal-to-noise and agreement between the two delay estimates before averaging and clamping the result to 0–450 ms, then saves the delay setting. Noise, echoes, speaker placement and microphone response can cause failure or an inaccurate estimate; retry in a quiet room and verify by listening.
+
+### Desktop resource use
+
+The tray mode defers the main WebView until needed. The app also reduces WebView memory pressure and pauses visual activity when minimized. Resource usage depends on the machine and active devices; no reproducible benchmark is published. To measure it, record the Windows Task Manager process tree after the same startup and idle period, then compare tray-only, visible and active-routing states on the same machine and build.
 
 ---
 
-## Quick Setup (`60 seconds`)
+## Quick Setup
 
 | Step | Action | Why |
 | :--- | :--- | :--- |
 | **1. Virtual Cable** | Install [**VB-Audio Virtual Cable**](https://vb-audio.com/Cable/) (`Run as admin` -> `Install Driver`) | Captures all Windows audio cleanly without launcher resets |
 | **2. Windows Sound** | Set **Default Playback** -> `CABLE Input`<br/>Keep **Default Mic** -> your real laptop/USB mic | Keeps Bluetooth in stereo `A2DP` (never drops to `16 kHz` Hands-Free) |
-| **3. Launch & Sync** | Open **PhaseMiX** -> pick **Primary + Built-in** -> click **Auto-Align Delay via Mic** | Measures exact BT vs Laptop lag (`0–450 ms`) and phase-locks both |
+| **3. Launch & Sync** | Open **PhaseMiX** -> pick **Primary + Built-in** -> click **Auto-Align Delay via Mic** | Estimates relative delay (`0–450 ms`) and applies compensation |
 
 > **Tip:** Prefer wired zero-lag? Hit **Wired AUX** (`0 ms`) or switch back to **Bluetooth** (`~224 ms` / mic-saved delay) in one click.
 
@@ -60,7 +70,7 @@ flowchart LR
 | **Bluetooth Gain Match** | Custom `wireless_master_gain` curve matches raw BT loudness to Realtek/Dolby laptop speakers |
 | **Ear-Safe Protection** | Master cap (`15–200%`), hold-release **PeakGuard** (`-3 dB` day / `-15 dB` night), Windows volume pin |
 | **3D Soundstage & UI** | Interactive Three.js room (`Click` to solo), responsive down to `720×560`, Compact dock mode |
-| **Lightweight Tray Core** | `[X]` unloads WebView2 (`~6 MB` tray core), pauses GPU/IPC on minimize, `ICoreWebView2_19` trim |
+| **Lightweight Tray Core** | `[X]` unloads WebView2 (deferred tray core), pauses GPU/IPC on minimize, `ICoreWebView2_19` trim |
 | **Native Auto-Updater** | Checks GitHub Releases via `WinHTTP`, verifies **SHA-256**, installs silently (`/P /UPDATE /R`) |
 
 ---
@@ -102,7 +112,7 @@ sequenceDiagram
     App->>BT: 2x Log Chirps (600 Hz -> 3.4 kHz)
     App->>PC: 2x Log Chirps (600 Hz -> 3.4 kHz)
     Mic-->>App: Quadrature Matched Filter (SNR >= 4.0)
-    Note over App: Pairs must match within <= 18 ms -> Locks 0-450 ms delay
+    Note over App: Pairs must match within <= 18 ms -> apply estimated 0-450 ms delay
 ```
 
 - **Works for music, video & general media:** Built with a `125 ms` buffer cushion + BT latency (`~180–250 ms`), so use **Wired AUX** (`0 ms`) for rhythm/competitive gaming.
