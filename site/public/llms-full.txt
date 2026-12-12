@@ -1,0 +1,20 @@
+# PhaseMiX
+
+PhaseMiX is an open-source Windows 10 and 11 audio application by Kuber Bassi. It routes a selected Windows loopback source to multiple playback outputs and provides timing and sound controls for each device.
+
+## How it works
+
+The Rust audio engine captures audio with WASAPI loopback and writes it to a shared four-second ring buffer. Independent output paths apply delay, drift correction and per-output processing. Controls include equalization, filtering, gain, phase and channels. Master controls and PeakGuard operate separately.
+
+Auto-Align uses the default microphone to record calibration chirps played through assigned outputs. A matched filter estimates relative delay, subject to validation checks. Results depend on devices, placement, room acoustics and connection; sample-perfect synchronization is not guaranteed.
+
+VB-Audio Virtual Cable is recommended for system-wide capture. PhaseMiX also includes presets, a soundstage view, compact dock and tray operation. The updater checks GitHub releases and verifies downloads using SHA-256.
+
+## Creator and links
+
+Kuber Bassi builds software and developer projects. Learn more at https://kuberbassi.com/.
+
+- Website: https://kuberbassi.github.io/PhaseMiX/
+- Source and documentation: https://github.com/kuberbassi/PhaseMiX
+- Downloads: https://github.com/kuberbassi/PhaseMiX/releases/latest
+- License: GPL-3.0-only, see the repository for details.
