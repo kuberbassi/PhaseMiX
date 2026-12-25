@@ -144,7 +144,8 @@ fn select_installer_asset(
         None
     };
 
-    pick(&|n| n.ends_with("-setup.exe"))
+    pick(&|n| n.ends_with("-windows-x64-setup.exe"))
+        .or_else(|| pick(&|n| n.ends_with("-setup.exe")))
         .or_else(|| pick(&|n| n.ends_with(".exe")))
         .or_else(|| pick(&|n| n.ends_with(".msi")))
 }
@@ -530,6 +531,8 @@ pub fn download_installer_blocking(
     Ok(dest)
 }
 
+const INSTALLER_ARGS: [&str; 3] = ["/S", "/UPDATE", "/R"];
+
 pub fn spawn_installer(installer_path: &Path) -> Result<(), String> {
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let lower = installer_path.to_string_lossy().to_lowercase();
@@ -540,9 +543,10 @@ pub fn spawn_installer(installer_path: &Path) -> Result<(), String> {
             .spawn()
             .map_err(|e| format!("Failed to launch MSI installer: {e}"))?;
     } else {
-        // Tauri NSIS installer supports /P (passive progress), /UPDATE (keep config/shortcuts), /R (relaunch).
+        // Tauri NSIS installer: /S silent (per-user install, no UAC), /UPDATE keep config/shortcuts, /R relaunch.
         Command::new(installer_path)
-            .args(["/P", "/UPDATE", "/R"])
+            .args(INSTALLER_ARGS)
+            .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| format!("Failed to launch setup installer: {e}"))?;
     }
@@ -580,16 +584,59 @@ mod tests {
                 "size": 5600000
             }),
             json!({
-                "name": "PhaseMiX-Setup.exe",
-                "browser_download_url": "https://github.com/kuberbassi/PhaseMiX/releases/download/v3.8.0/PhaseMiX-Setup.exe",
+                "name": "PhaseMiX-3.8.0-windows-x64-setup.exe",
+                "browser_download_url": "https://github.com/kuberbassi/PhaseMiX/releases/download/v3.8.0/PhaseMiX-3.8.0-windows-x64-setup.exe",
                 "size": 2447849,
                 "digest": "sha256:ABCDEF123456"
             }),
         ];
         let picked = select_installer_asset(&assets).unwrap();
-        assert_eq!(picked.0, "PhaseMiX-Setup.exe");
+        assert_eq!(picked.0, "PhaseMiX-3.8.0-windows-x64-setup.exe");
         assert_eq!(picked.2, 2_447_849);
         assert_eq!(picked.3.as_deref(), Some("abcdef123456"));
+    }
+
+    #[test]
+    fn installer_selection_prefers_standard_windows_x64_name() {
+        let assets = vec![
+            json!({
+                "name": "PhaseMiX-3.8.1-windows-x64.msi",
+                "browser_download_url": "https://github.com/kuberbassi/PhaseMiX/releases/download/v3.8.1/PhaseMiX-3.8.1-windows-x64.msi",
+                "size": 1
+            }),
+            json!({
+                "name": "PhaseMiX_3.8.1_x64-setup.exe",
+                "browser_download_url": "https://github.com/kuberbassi/PhaseMiX/releases/download/v3.8.1/PhaseMiX_3.8.1_x64-setup.exe",
+                "size": 2
+            }),
+            json!({
+                "name": "PhaseMiX-3.8.1-windows-x64-setup.exe",
+                "browser_download_url": "https://github.com/kuberbassi/PhaseMiX/releases/download/v3.8.1/PhaseMiX-3.8.1-windows-x64-setup.exe",
+                "size": 3,
+                "digest": "sha256:aa"
+            }),
+        ];
+        let picked = select_installer_asset(&assets).unwrap();
+        assert_eq!(picked.0, "PhaseMiX-3.8.1-windows-x64-setup.exe");
+        assert_eq!(picked.3.as_deref(), Some("aa"));
+    }
+
+    #[test]
+    fn installer_selection_falls_back_to_msi() {
+        let assets = vec![json!({
+            "name": "PhaseMiX-3.8.1-windows-x64.msi",
+            "browser_download_url": "https://github.com/kuberbassi/PhaseMiX/releases/download/v3.8.1/PhaseMiX-3.8.1-windows-x64.msi",
+            "size": 1
+        })];
+        assert_eq!(
+            select_installer_asset(&assets).unwrap().0,
+            "PhaseMiX-3.8.1-windows-x64.msi"
+        );
+    }
+
+    #[test]
+    fn installer_runs_silently_and_relaunches() {
+        assert_eq!(INSTALLER_ARGS, ["/S", "/UPDATE", "/R"]);
     }
 
     #[test]

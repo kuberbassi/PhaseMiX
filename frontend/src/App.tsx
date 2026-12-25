@@ -52,6 +52,7 @@ import {
   subscribeMixerEvent,
   subscribeToastEvent,
   subscribeUpdateAvailableEvent,
+  subscribeUpdateErrorEvent,
   subscribeUpdateProgressEvent,
   type FastMetersResponse,
   type ToastEvent,
@@ -365,6 +366,7 @@ export function App() {
       let unlistenAutoUpdate: (() => void) | null = null;
       let unlistenUpdateAvailable: (() => void) | null = null;
       let unlistenUpdateProgress: (() => void) | null = null;
+      let unlistenUpdateError: (() => void) | null = null;
       void subscribeMetersEvent(handleMeters).then((fn) => {
         if (alive) {
           unlistenMeters = fn;
@@ -461,6 +463,18 @@ export function App() {
           fn();
         }
       });
+      void subscribeUpdateErrorEvent((msg) => {
+        if (!alive) return;
+        setInstallingUpdate(false);
+        setUpdateProgress(null);
+        setUpdateError(msg);
+      }).then((fn) => {
+        if (alive) {
+          unlistenUpdateError = fn;
+        } else {
+          fn();
+        }
+      });
       const onVis = () => {
         if (document.hidden) {
           setWindowMinimized(true);
@@ -482,6 +496,7 @@ export function App() {
         unlistenAutoUpdate?.();
         unlistenUpdateAvailable?.();
         unlistenUpdateProgress?.();
+        unlistenUpdateError?.();
       };
     }
 
@@ -763,6 +778,29 @@ export function App() {
     }
   }, []);
 
+  const runInstallUpdate = useCallback(
+    async (assetSize = 0) => {
+      setInstallingUpdate(true);
+      setUpdateError(null);
+      setUpdateProgress({
+        stage: "downloading",
+        downloadedBytes: 0,
+        totalBytes: assetSize,
+        percent: 0,
+      });
+      try {
+        await mixerApi.installUpdate();
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Update install failed";
+        setInstallingUpdate(false);
+        setUpdateProgress(null);
+        setUpdateError(msg);
+        showToast(msg, "warn");
+      }
+    },
+    [showToast]
+  );
+
   const handleCheckUpdate = useCallback(async () => {
     if (checkingUpdate || installingUpdate) return;
     setCheckingUpdate(true);
@@ -770,6 +808,12 @@ export function App() {
     try {
       const info = await mixerApi.checkForUpdate();
       setUpdateInfo(info);
+      if (info.updateAvailable && info.downloadUrl && autoUpdate) {
+        showToast(`Installing PhaseMiX v${info.latestVersion}...`, "info");
+        setCheckingUpdate(false);
+        await runInstallUpdate(info.assetSize);
+        return;
+      }
       showToast(
         info.updateAvailable
           ? `Update available: v${info.latestVersion}`
@@ -783,28 +827,12 @@ export function App() {
     } finally {
       setCheckingUpdate(false);
     }
-  }, [checkingUpdate, installingUpdate, showToast]);
+  }, [checkingUpdate, installingUpdate, autoUpdate, runInstallUpdate, showToast]);
 
   const handleInstallUpdate = useCallback(async () => {
     if (installingUpdate) return;
-    setInstallingUpdate(true);
-    setUpdateError(null);
-    setUpdateProgress({
-      stage: "downloading",
-      downloadedBytes: 0,
-      totalBytes: updateInfo?.assetSize ?? 0,
-      percent: 0,
-    });
-    try {
-      await mixerApi.installUpdate();
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Update install failed";
-      setInstallingUpdate(false);
-      setUpdateProgress(null);
-      setUpdateError(msg);
-      showToast(msg, "warn");
-    }
-  }, [installingUpdate, updateInfo?.assetSize, showToast]);
+    await runInstallUpdate(updateInfo?.assetSize ?? 0);
+  }, [installingUpdate, updateInfo?.assetSize, runInstallUpdate]);
 
   const handleOpenReleasePage = useCallback((url: string) => {
     void mixerApi.openExternalUrl(url).catch(() => {});

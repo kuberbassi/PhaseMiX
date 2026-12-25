@@ -444,14 +444,13 @@ fn get_autostart() -> bool {
     }
 }
 
-#[tauri::command(rename_all = "snake_case")]
-fn set_autostart(app: tauri::AppHandle, enabled: bool) -> Result<bool, String> {
+fn write_autostart_value(enabled: bool) -> Result<bool, String> {
     let marker = autostart_opt_out_marker();
     if let Some(parent) = marker.parent() {
         let _ = fs::create_dir_all(parent);
     }
 
-    let result = unsafe {
+    unsafe {
         let mut hkey = HKEY::default();
         let mut disp = Default::default();
         let rc = RegCreateKeyExW(
@@ -471,7 +470,7 @@ fn set_autostart(app: tauri::AppHandle, enabled: bool) -> Result<bool, String> {
 
         if enabled {
             let exe = std::env::current_exe().map_err(|e| format!("{e}"))?;
-            let cmd = format!("\"{}\" --tray", exe.display());
+            let cmd = format!("\"{}\" --autostart", exe.display());
             let wide: Vec<u16> = cmd.encode_utf16().chain(std::iter::once(0)).collect();
             let bytes =
                 std::slice::from_raw_parts(wide.as_ptr() as *const u8, wide.len() * 2);
@@ -481,7 +480,7 @@ fn set_autostart(app: tauri::AppHandle, enabled: bool) -> Result<bool, String> {
                 return Err(format!("Failed to write startup value: {:?}", res));
             }
             let _ = fs::remove_file(&marker);
-            true
+            Ok(true)
         } else {
             let res = RegDeleteValueW(hkey, RUN_VALUE);
             let _ = RegCloseKey(hkey);
@@ -489,9 +488,23 @@ fn set_autostart(app: tauri::AppHandle, enabled: bool) -> Result<bool, String> {
                 return Err(format!("Failed to remove startup value: {:?}", res));
             }
             let _ = fs::write(&marker, b"disabled");
-            false
+            Ok(false)
         }
-    };
+    }
+}
+
+fn ensure_autostart_default_on() {
+    if cfg!(debug_assertions) || autostart_opt_out_marker().exists() {
+        return;
+    }
+    if !get_autostart() {
+        let _ = write_autostart_value(true);
+    }
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn set_autostart(app: tauri::AppHandle, enabled: bool) -> Result<bool, String> {
+    let result = write_autostart_value(enabled)?;
     update_tray_autostart(&app, result);
     let _ = app.emit("phasemix:autostart", result);
     Ok(result)
@@ -720,6 +733,7 @@ fn install_update_with_lock(
             true,
             Some(Duration::from_secs(5)),
         );
+        let _ = app.emit("phasemix:update-error", err.clone());
         return Err(err);
     }
     Ok(resolved)
@@ -748,6 +762,7 @@ fn run_update_cycle(app: &tauri::AppHandle, interactive: bool) {
                     true,
                     Some(Duration::from_secs(5)),
                 );
+                let _ = app.emit("phasemix:update-error", err.clone());
                 let _ = app.emit(
                     "phasemix:toast",
                     ToastEventPayload {
@@ -787,6 +802,7 @@ fn run_update_cycle(app: &tauri::AppHandle, interactive: bool) {
     update_tray_download_progress(app, &info.latest_version, "downloading", 0);
 
     if let Err(err) = apply_update_inner(app, &info) {
+        let _ = app.emit("phasemix:update-error", err.clone());
         if interactive {
             update_tray_check_status(
                 app,
@@ -875,7 +891,7 @@ pub fn run() {
     let engine = Arc::new(AudioRouterEngine::new(default_config_path()));
     let emitter_stop = Arc::new(AtomicBool::new(false));
     let smoke = std::env::args().any(|a| a == "--smoke-test");
-    let start_in_tray = !smoke && std::env::args().any(|a| a == "--tray");
+    let start_in_tray = !smoke && std::env::args().any(|a| a == "--tray" || a == "--autostart");
 
     let app_state = AppState {
         engine: engine.clone(),
@@ -926,10 +942,11 @@ pub fn run() {
                 builder.build()?;
             }
 
-            // Clean up any leftover updates from a previous install, then start audio core
+            // Clean up any leftover updates from a previous install, ensure first-run autostart, then start audio core
             let state = app.state::<AppState>();
             if !smoke {
                 updater::cleanup_updates_dir(&state.engine.config_dir());
+                ensure_autostart_default_on();
             }
             state.engine.start();
 
@@ -1375,11 +1392,11 @@ pub fn run() {
                     }
                 })?;
 
-            // Periodic GitHub release auto-updater (startup check after 3.5s, then every 6 hours)
+            // Periodic GitHub release auto-updater (startup check after 10s, then every 6 hours)
             let upd_handle = app.handle().clone();
             let upd_stop = state.emitter_stop.clone();
             tauri::async_runtime::spawn(async move {
-                tokio::time::sleep(Duration::from_millis(3500)).await;
+                tokio::time::sleep(Duration::from_secs(10)).await;
                 loop {
                     if upd_stop.load(Ordering::Relaxed) {
                         break;

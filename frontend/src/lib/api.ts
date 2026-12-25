@@ -212,3 +212,12 @@ export async function subscribeUpdateProgressEvent(
     onProgress(event.payload);
   });
 }
+
+export async function subscribeUpdateErrorEvent(
+  onError: (message: string) => void
+): Promise<() => void> {
+  if (!IS_TAURI) return () => {};
+  return await listen<string>("phasemix:update-error", (event) => {
+    onError(String(event.payload || "Update failed"));
+  });
+}

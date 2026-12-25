@@ -5,8 +5,38 @@ import Lenis from 'lenis';
 import { ArrowDown, ArrowUpRight, SpeakerHigh, SlidersHorizontal, Microphone, Waveform, GithubLogo, EnvelopeSimple, Broadcast } from '@phosphor-icons/react';
 import './style.css';
 const repo='https://github.com/kuberbassi/PhaseMiX';
-const installer=repo+'/releases/latest/download/PhaseMiX-Setup.exe';
+const releaseSlug='kuberbassi/PhaseMiX';
+const releasesFallback=repo+'/releases/latest';
 const cableInstaller='https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip';
+function trustedReleaseAssetUrl(asset){
+  if(!asset||typeof asset.browser_download_url!=='string')return '';
+  try{
+    const url=new URL(asset.browser_download_url);
+    return url.origin==='https://github.com'&&url.pathname.startsWith(`/${releaseSlug}/releases/download/`)?url.href:'';
+  }catch{return '';}
+}
+function useLatestInstaller(){
+  const [installer,setInstaller]=useState(releasesFallback);
+  useEffect(()=>{
+    let active=true;
+    fetch(`https://api.github.com/repos/${releaseSlug}/releases/latest`,{headers:{Accept:'application/vnd.github+json'}})
+      .then((res)=>(res.ok?res.json():null))
+      .then((data)=>{
+        if(!active||!data||!Array.isArray(data.assets))return;
+        const patterns=[/-windows-x64-setup\.exe$/i,/[_-]setup\.exe$/i];
+        let match=null;
+        for(const p of patterns){
+          match=data.assets.find((a)=>p.test(a.name||'')&&trustedReleaseAssetUrl(a));
+          if(match)break;
+        }
+        if(match)setInstaller(trustedReleaseAssetUrl(match));
+        else if(typeof data.html_url==='string'&&data.html_url.startsWith(`${repo}/releases/`))setInstaller(data.html_url);
+      })
+      .catch(()=>{});
+    return()=>{active=false;};
+  },[]);
+  return installer;
+}
 function Windows11Icon(){return <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><path d="M2 2h9v9H2zM13 2h9v9h-9zM2 13h9v9H2zM13 13h9v9h-9z"/></svg>}
 const features=[
   [SpeakerHigh,'More than one output','Route a selected Windows loopback source to primary, built-in and optional third outputs.'],
@@ -15,7 +45,7 @@ const features=[
   [SlidersHorizontal,'Shape each speaker','Adjust per-output EQ, filters, gain, phase and channels. Master controls and PeakGuard work separately.'],
 ];
 function Reveal({children,className=''}){const reduce=useReducedMotion();return <motion.div className={className} initial={reduce?false:{opacity:0,y:22}} whileInView={{opacity:1,y:0}} viewport={{once:true,amount:.12}} transition={{duration:.65,ease:[.22,1,.36,1]}}>{children}</motion.div>}
-function App(){const reduce=useReducedMotion();const lenisRef=useRef(null);const [scrolled,setScrolled]=useState(false);useEffect(()=>{if(reduce)return;const lenis=new Lenis({autoRaf:true,duration:1.05,anchors:true});lenisRef.current=lenis;return()=>{lenisRef.current=null;lenis.destroy()}},[reduce]);useEffect(()=>{const update=()=>setScrolled(window.scrollY>100);update();window.addEventListener('scroll',update,{passive:true});return()=>window.removeEventListener('scroll',update)},[]);const goTop=(e)=>{e.preventDefault();if(lenisRef.current)lenisRef.current.scrollTo(0);else window.scrollTo({top:0,behavior:reduce?'auto':'smooth'})};const year=new Date().getFullYear();return <>
+function App(){const reduce=useReducedMotion();const lenisRef=useRef(null);const [scrolled,setScrolled]=useState(false);const installer=useLatestInstaller();useEffect(()=>{if(reduce)return;const lenis=new Lenis({autoRaf:true,duration:1.05,anchors:true});lenisRef.current=lenis;return()=>{lenisRef.current=null;lenis.destroy()}},[reduce]);useEffect(()=>{const update=()=>setScrolled(window.scrollY>100);update();window.addEventListener('scroll',update,{passive:true});return()=>window.removeEventListener('scroll',update)},[]);const goTop=(e)=>{e.preventDefault();if(lenisRef.current)lenisRef.current.scrollTo(0);else window.scrollTo({top:0,behavior:reduce?'auto':'smooth'})};const year=new Date().getFullYear();return <>
 <div className="nav-space"><header className={`nav ${scrolled?'nav-scrolled':''}`}><a className="brand" href="#top" onClick={goTop} aria-label="PhaseMiX, scroll to top"><img src="./icon.png" alt=""/>PhaseMiX</a><nav aria-label="Main navigation" inert={scrolled?true:undefined}><a href="#features">Features</a><a href="#how">How it works</a><a href="#setup">Setup</a></nav><div className="nav-action" inert={scrolled?true:undefined}><a className="nav-download" href={installer}><GithubLogo size={17}/> Download <ArrowUpRight size={16}/></a></div></header></div>
 <main id="top"><section className="hero wrap"><Reveal className="hero-copy"><p className="eyebrow"><span/> Windows audio, in sync</p><h1>One sound.<br/><em>More room.</em></h1><p className="hero-lede">Bring your speakers together. PhaseMiX routes Windows audio to multiple outputs and gives you the tools to align their timing.</p><div className="actions"><a className="button primary" href={installer}><Windows11Icon/> Download for Windows <ArrowUpRight size={16}/></a><a className="text-link" href="#how">See how it works <ArrowDown size={16}/></a></div><p className="hero-foot">Windows 10 &amp; 11 <span/> Open source <span/> Rust + WASAPI</p></Reveal>
 <Reveal className="hero-art"><div className="stage"><div className="stage-head"><span>OUTPUT STAGE</span><span><i/> ACTIVE ROUTING</span></div><div className="speaker-field"><div className="wave wave-a"/><div className="wave wave-b"/><div className="speaker small"><div/><div/></div><div className="stage-center"><Broadcast size={26}/><span>WINDOWS AUDIO</span></div><div className="speaker"><div/><div/></div></div><div className="stage-bottom"><div><small>PRIMARY OUTPUT</small><strong>Speaker 01</strong></div><div><small>SECONDARY OUTPUT</small><strong>Speaker 02</strong></div><div className="meter" aria-hidden="true"><i/><i/><i/><i/><i/><i/><i/><i/><i/><i/><i/><i/></div></div></div><p className="art-caption">An illustration of multi-output routing</p></Reveal></section>
