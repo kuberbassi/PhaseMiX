@@ -83,8 +83,11 @@ pub fn double_click_delay_ms() -> u64 {
 
 pub fn open_external_url(url: &str) -> Result<(), String> {
     let trimmed = url.trim();
-    if !trimmed.starts_with("https://") && !trimmed.starts_with("http://") {
-        return Err("Only http:// or https:// URLs can be opened".into());
+    let is_http = trimmed.starts_with("https://") || trimmed.starts_with("http://");
+    let is_mailto = trimmed.starts_with("mailto:")
+        && !trimmed.chars().any(|c| c.is_whitespace() || c.is_control());
+    if !is_http && !is_mailto {
+        return Err("Only http://, https://, or mailto: URLs can be opened".into());
     }
     let wide = to_wide_z(trimmed);
     let res = unsafe {
@@ -154,6 +157,7 @@ fn is_allowed_release_download_url(url: &str) -> bool {
     let trimmed = url.trim();
     trimmed.starts_with("https://github.com/kuberbassi/PhaseMiX/releases/download/")
         || trimmed.starts_with("https://objects.githubusercontent.com/")
+        || trimmed.starts_with("https://release-assets.githubusercontent.com/")
 }
 
 fn crack_https_url(url: &str) -> Result<(String, u16, String), String> {

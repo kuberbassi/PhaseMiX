@@ -507,6 +507,35 @@ export const SystemProtectionDrawer = memo(function SystemProtectionDrawer({
             {updateInfo.notes}
           </div>
         )}
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.05] pt-2 text-[11px] text-zinc-500">
+          <span>
+            Built by <span className="font-medium text-zinc-300">Kuber Bassi</span>
+          </span>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => onOpenReleasePage("https://github.com/kuberbassi/PhaseMiX")}
+              className="transition hover:text-zinc-200"
+            >
+              GitHub
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenReleasePage("https://kuberbassi.com")}
+              className="transition hover:text-zinc-200"
+            >
+              kuberbassi.com
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenReleasePage("mailto:me@kuberbassi.com")}
+              className="transition hover:text-zinc-200"
+            >
+              me@kuberbassi.com
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );
