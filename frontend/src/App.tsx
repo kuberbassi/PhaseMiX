@@ -167,6 +167,9 @@ export function App() {
   const [autoUpdate, setAutoUpdate] = useState(true);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const checkingUpdateRef = useRef(false);
+  const installingUpdateRef = useRef(false);
+  const lastUpdateCheckAtRef = useRef(0);
   const [installingUpdate, setInstallingUpdate] = useState(false);
   const [updateProgress, setUpdateProgress] = useState<UpdateProgress | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
@@ -802,7 +805,10 @@ export function App() {
   );
 
   const handleCheckUpdate = useCallback(async () => {
-    if (checkingUpdate || installingUpdate) return;
+    if (checkingUpdateRef.current || installingUpdateRef.current || checkingUpdate || installingUpdate) return;
+    if (Date.now() - lastUpdateCheckAtRef.current < 2500) return;
+    lastUpdateCheckAtRef.current = Date.now();
+    checkingUpdateRef.current = true;
     setCheckingUpdate(true);
     setUpdateError(null);
     try {
@@ -810,8 +816,11 @@ export function App() {
       setUpdateInfo(info);
       if (info.updateAvailable && info.downloadUrl && autoUpdate) {
         showToast(`Installing PhaseMiX v${info.latestVersion}...`, "info");
+        checkingUpdateRef.current = false;
         setCheckingUpdate(false);
+        installingUpdateRef.current = true;
         await runInstallUpdate(info.assetSize);
+        installingUpdateRef.current = false;
         return;
       }
       showToast(
@@ -825,6 +834,8 @@ export function App() {
       setUpdateError(msg);
       showToast(msg, "warn");
     } finally {
+      checkingUpdateRef.current = false;
+      installingUpdateRef.current = false;
       setCheckingUpdate(false);
     }
   }, [checkingUpdate, installingUpdate, autoUpdate, runInstallUpdate, showToast]);
