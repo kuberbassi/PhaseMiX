@@ -4,7 +4,10 @@ import {
   ArrowsClockwise,
   ArrowsLeftRight,
   CheckCircle,
+  Copyright,
   DownloadSimple,
+  EnvelopeSimple,
+  GithubLogo,
   Keyboard,
   LinkSimple,
   Metronome,
@@ -508,31 +511,34 @@ export const SystemProtectionDrawer = memo(function SystemProtectionDrawer({
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.05] pt-2 text-[11px] text-zinc-500">
-          <span>
-            Built by <span className="font-medium text-zinc-300">Kuber Bassi</span>
-          </span>
-          <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex items-center justify-between gap-3 border-t border-white/[0.06] pt-2.5">
+          <button
+            type="button"
+            onClick={() => onOpenReleasePage("https://kuberbassi.com")}
+            title="kuberbassi.com"
+            className="inline-flex items-center gap-1.5 text-[11px] font-medium text-zinc-400 transition hover:text-zinc-100"
+          >
+            <Copyright size={13} className="text-zinc-500" />
+            <span>Kuber Bassi</span>
+          </button>
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => onOpenReleasePage("https://github.com/kuberbassi/PhaseMiX")}
-              className="transition hover:text-zinc-200"
+              aria-label="PhaseMiX on GitHub"
+              title="GitHub"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-white/[0.07] bg-[#1e2027] text-zinc-400 transition hover:bg-[#292c36] hover:text-white"
             >
-              GitHub
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenReleasePage("https://kuberbassi.com")}
-              className="transition hover:text-zinc-200"
-            >
-              kuberbassi.com
+              <GithubLogo size={14} weight="fill" />
             </button>
             <button
               type="button"
               onClick={() => onOpenReleasePage("mailto:me@kuberbassi.com")}
-              className="transition hover:text-zinc-200"
+              aria-label="Email me@kuberbassi.com"
+              title="me@kuberbassi.com"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-white/[0.07] bg-[#1e2027] text-zinc-400 transition hover:bg-[#292c36] hover:text-white"
             >
-              me@kuberbassi.com
+              <EnvelopeSimple size={14} weight="fill" />
             </button>
           </div>
         </div>
