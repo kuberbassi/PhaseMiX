@@ -23,7 +23,7 @@ wasapi = "0.27"
 parking_lot = "0.13"
 webview2-com = "0.39"
 windows-core = "0.62"
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Media_Audio",
     "Win32_Media_Audio_Endpoints",
