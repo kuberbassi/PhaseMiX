@@ -8,6 +8,7 @@ import {
   DownloadSimple,
   EnvelopeSimple,
   GithubLogo,
+  Globe,
   Keyboard,
   LinkSimple,
   Metronome,
@@ -522,6 +523,15 @@ export const SystemProtectionDrawer = memo(function SystemProtectionDrawer({
             <span>Kuber Bassi</span>
           </button>
           <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => onOpenReleasePage("https://phasemix.kuberbassi.com/")}
+              aria-label="PhaseMiX website"
+              title="phasemix.kuberbassi.com"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-white/[0.07] bg-[#1e2027] text-zinc-400 transition hover:bg-[#292c36] hover:text-white"
+            >
+              <Globe size={14} weight="duotone" />
+            </button>
             <button
               type="button"
               onClick={() => onOpenReleasePage("https://github.com/kuberbassi/PhaseMiX")}
