@@ -1,5 +1,8 @@
-//! Native zero-bloat Windows WinHTTP + SHA-256 GitHub Releases auto-updater.
+//! Native zero-bloat Windows WinHTTP + Ed25519/SHA-256 GitHub Releases auto-updater.
 
+use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+use base64::Engine as _;
+use ring::signature::{UnparsedPublicKey, ED25519};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::ffi::c_void;
@@ -14,11 +17,12 @@ use tauri::{AppHandle, Emitter};
 use windows::core::{w, PCWSTR, PWSTR};
 use windows::Win32::Networking::WinHttp::{
     WinHttpCloseHandle, WinHttpConnect, WinHttpCrackUrl, WinHttpOpen, WinHttpOpenRequest,
-    WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest,
-    WinHttpSetOption, WinHttpSetTimeouts, URL_COMPONENTS, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-    WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_FLAG_SECURE, WINHTTP_OPTION_REDIRECT_POLICY,
-    WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP, WINHTTP_QUERY_CONTENT_LENGTH,
-    WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE,
+    WinHttpQueryHeaders, WinHttpQueryOption, WinHttpReadData, WinHttpReceiveResponse,
+    WinHttpSendRequest, WinHttpSetOption, WinHttpSetTimeouts, URL_COMPONENTS,
+    WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_FLAG_SECURE,
+    WINHTTP_OPTION_REDIRECT_POLICY, WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP,
+    WINHTTP_OPTION_URL, WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_QUERY_FLAG_NUMBER,
+    WINHTTP_QUERY_STATUS_CODE,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
 use windows::Win32::UI::Shell::ShellExecuteW;
@@ -26,6 +30,14 @@ use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 pub const REPO_URL: &str = "https://github.com/kuberbassi/PhaseMiX";
 const LATEST_RELEASE_API: &str = "https://api.github.com/repos/kuberbassi/PhaseMiX/releases/latest";
+const UPDATE_SIGNING_PUBLIC_KEY_B64: &str = include_str!("../../keys/update-signing.pub");
+/// RFC 8410 DER SPKI prefix for a 32-byte raw Ed25519 public key.
+const ED25519_SPKI_PREFIX: [u8; 12] = [
+    0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
+];
+const MAX_RELEASE_PAYLOAD_BYTES: usize = 2 * 1024 * 1024;
+const MAX_CHECKSUMS_BYTES: usize = 256 * 1024;
+const MAX_SIG_BYTES: usize = 4 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -38,6 +50,10 @@ pub struct UpdateInfo {
     pub asset_name: Option<String>,
     pub asset_size: u64,
     pub sha256_digest: Option<String>,
+    #[serde(default)]
+    pub checksums_url: Option<String>,
+    #[serde(default)]
+    pub checksums_sig_url: Option<String>,
     pub notes: String,
 }
 
@@ -161,7 +177,11 @@ fn is_allowed_release_download_url(url: &str) -> bool {
 }
 
 fn crack_https_url(url: &str) -> Result<(String, u16, String), String> {
-    let url_w: Vec<u16> = url.encode_utf16().collect();
+    let trimmed = url.trim();
+    if !trimmed.starts_with("https://") {
+        return Err(format!("Refusing non-HTTPS URL '{trimmed}'"));
+    }
+    let url_w: Vec<u16> = trimmed.encode_utf16().collect();
     let mut host_buf = vec![0u16; 256];
     let mut path_buf = vec![0u16; 2048];
     let mut extra_buf = vec![0u16; 2048];
@@ -178,7 +198,7 @@ fn crack_https_url(url: &str) -> Result<(String, u16, String), String> {
     };
 
     unsafe { WinHttpCrackUrl(&url_w, 0, &mut comps) }
-        .map_err(|e| format!("Invalid URL '{url}': {e}"))?;
+        .map_err(|e| format!("Invalid URL '{trimmed}': {e}"))?;
 
     let host = String::from_utf16_lossy(&host_buf[..comps.dwHostNameLength as usize]);
     let path = String::from_utf16_lossy(&path_buf[..comps.dwUrlPathLength as usize]);
@@ -192,12 +212,53 @@ fn crack_https_url(url: &str) -> Result<(String, u16, String), String> {
     Ok((host, port, full_path))
 }
 
+fn query_final_url(req: *mut c_void) -> Result<String, String> {
+    let mut byte_len: u32 = 0;
+    let _ = unsafe { WinHttpQueryOption(req, WINHTTP_OPTION_URL, None, &mut byte_len) };
+    if byte_len == 0 {
+        return Err("WinHttpQueryOption(WINHTTP_OPTION_URL) returned empty URL".into());
+    }
+    let mut buf = vec![0u16; (byte_len as usize).div_ceil(2)];
+    unsafe {
+        WinHttpQueryOption(
+            req,
+            WINHTTP_OPTION_URL,
+            Some(buf.as_mut_ptr().cast()),
+            &mut byte_len,
+        )
+        .map_err(|e| format!("Failed reading final download URL: {e}"))?;
+    }
+    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    Ok(String::from_utf16_lossy(&buf[..end]))
+}
+
+fn read_winhttp_body(req: *mut c_void, max_bytes: usize, label: &str) -> Result<Vec<u8>, String> {
+    let mut raw = Vec::with_capacity(max_bytes.min(16 * 1024));
+    let mut buf = [0u8; 8192];
+    loop {
+        let mut read: u32 = 0;
+        unsafe {
+            WinHttpReadData(req, buf.as_mut_ptr().cast(), buf.len() as u32, &mut read)
+                .map_err(|e| format!("Failed reading {label}: {e}"))?;
+        }
+        if read == 0 {
+            break;
+        }
+        let next_len = raw.len().saturating_add(read as usize);
+        if next_len > max_bytes {
+            return Err(format!("{label} exceeded size limit"));
+        }
+        raw.extend_from_slice(&buf[..read as usize]);
+    }
+    Ok(raw)
+}
+
 fn open_winhttp_get(
     url: &str,
     user_agent: &str,
     accept_header: Option<&str>,
     recv_timeout_ms: i32,
-) -> Result<(WinHttpHandle, WinHttpHandle, WinHttpHandle, u32, u64), String> {
+) -> Result<(WinHttpHandle, WinHttpHandle, WinHttpHandle, u32, u64, String), String> {
     let (host, port, path) = crack_https_url(url)?;
     let ua_w = to_wide_z(user_agent);
 
@@ -303,12 +364,94 @@ fn open_winhttp_get(
         }
     }
 
-    Ok((session, conn, req, status, content_len))
+    let final_url = query_final_url(req.0)?;
+
+    Ok((session, conn, req, status, content_len, final_url))
+}
+
+fn verify_ed25519_signature(
+    manifest: &[u8],
+    sig_b64: &str,
+    spki_pub_b64: &str,
+) -> Result<(), String> {
+    let spki = BASE64_STANDARD
+        .decode(spki_pub_b64.trim())
+        .map_err(|_| "Embedded Ed25519 public key is invalid base64".to_string())?;
+    if spki.len() != 44 || spki[..12] != ED25519_SPKI_PREFIX {
+        return Err("Embedded Ed25519 public key has unexpected DER SPKI header".into());
+    }
+    let sig = BASE64_STANDARD
+        .decode(sig_b64.trim())
+        .map_err(|_| "Update manifest signature is invalid base64".to_string())?;
+    UnparsedPublicKey::new(&ED25519, &spki[12..])
+        .verify(manifest, &sig)
+        .map_err(|_| "Ed25519 signature verification failed for release checksums".into())
+}
+
+fn parse_checksum_for_asset(manifest: &str, asset_name: &str) -> Option<String> {
+    for line in manifest.lines() {
+        let mut parts = line.trim().split_whitespace();
+        let Some(hash) = parts.next() else {
+            continue;
+        };
+        let Some(name_raw) = parts.next() else {
+            continue;
+        };
+        let name = name_raw.trim_start_matches('*');
+        if name.eq_ignore_ascii_case(asset_name)
+            && hash.len() == 64
+            && hash.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Some(hash.to_ascii_lowercase());
+        }
+    }
+    None
+}
+
+fn fetch_verified_manifest_hash(
+    checksums_url: &str,
+    sig_url: &str,
+    asset_name: &str,
+    user_agent: &str,
+) -> Result<String, String> {
+    if !is_allowed_release_download_url(checksums_url)
+        || !is_allowed_release_download_url(sig_url)
+    {
+        return Err("Checksums URL points outside the official PhaseMiX repository".into());
+    }
+    let (_s1, _c1, sums_req, sums_status, _, sums_final_url) =
+        open_winhttp_get(checksums_url, user_agent, None, 20_000)?;
+    if !is_allowed_release_download_url(&sums_final_url) {
+        return Err("Checksums download redirected to an untrusted host".into());
+    }
+    if !(200..300).contains(&sums_status) {
+        return Err(format!("Checksums fetch returned HTTP {sums_status}"));
+    }
+    let manifest_bytes = read_winhttp_body(sums_req.0, MAX_CHECKSUMS_BYTES, "release checksums")?;
+
+    let (_s2, _c2, sig_req, sig_status, _, sig_final_url) =
+        open_winhttp_get(sig_url, user_agent, None, 20_000)?;
+    if !is_allowed_release_download_url(&sig_final_url) {
+        return Err("Signature download redirected to an untrusted host".into());
+    }
+    if !(200..300).contains(&sig_status) {
+        return Err(format!("Signature fetch returned HTTP {sig_status}"));
+    }
+    let sig_bytes = read_winhttp_body(sig_req.0, MAX_SIG_BYTES, "checksum signature")?;
+    let sig_text = std::str::from_utf8(&sig_bytes)
+        .map_err(|_| "Checksum signature is not valid UTF-8".to_string())?;
+
+    verify_ed25519_signature(&manifest_bytes, sig_text, UPDATE_SIGNING_PUBLIC_KEY_B64)?;
+
+    let manifest_text = std::str::from_utf8(&manifest_bytes)
+        .map_err(|_| "Release checksums manifest is not valid UTF-8".to_string())?;
+    parse_checksum_for_asset(manifest_text, asset_name)
+        .ok_or_else(|| format!("Signed manifest does not contain a checksum for {asset_name}"))
 }
 
 pub fn check_for_update_blocking(current_version: &str) -> Result<UpdateInfo, String> {
     let ua = format!("PhaseMiX/{current_version}");
-    let (_sess, _conn, req, status, _) = open_winhttp_get(
+    let (_sess, _conn, req, status, _, _final_url) = open_winhttp_get(
         LATEST_RELEASE_API,
         &ua,
         Some("application/vnd.github+json"),
@@ -325,22 +468,7 @@ pub fn check_for_update_blocking(current_version: &str) -> Result<UpdateInfo, St
         return Err(format!("GitHub returned HTTP {status}"));
     }
 
-    let mut raw = Vec::with_capacity(16 * 1024);
-    let mut buf = [0u8; 8192];
-    loop {
-        let mut read: u32 = 0;
-        unsafe {
-            WinHttpReadData(req.0, buf.as_mut_ptr().cast(), buf.len() as u32, &mut read)
-                .map_err(|e| format!("Failed reading release payload: {e}"))?;
-        }
-        if read == 0 {
-            break;
-        }
-        raw.extend_from_slice(&buf[..read as usize]);
-        if raw.len() > 2 * 1024 * 1024 {
-            return Err("GitHub release payload exceeded size limit".into());
-        }
-    }
+    let raw = read_winhttp_body(req.0, MAX_RELEASE_PAYLOAD_BYTES, "release payload")?;
 
     let body: serde_json::Value =
         serde_json::from_slice(&raw).map_err(|e| format!("Invalid GitHub release payload: {e}"))?;
@@ -373,6 +501,18 @@ pub fn check_for_update_blocking(current_version: &str) -> Result<UpdateInfo, St
         None => (None, None, 0, None),
     };
 
+    let find_asset_url = |target_name: &str| -> Option<String> {
+        assets.iter().find_map(|asset| {
+            let name = asset.get("name").and_then(|v| v.as_str())?;
+            if name.eq_ignore_ascii_case(target_name) {
+                let url = asset.get("browser_download_url").and_then(|v| v.as_str())?;
+                is_allowed_release_download_url(url).then(|| url.to_string())
+            } else {
+                None
+            }
+        })
+    };
+
     Ok(UpdateInfo {
         current_version: current_version.to_string(),
         latest_version: latest_version.clone(),
@@ -382,6 +522,8 @@ pub fn check_for_update_blocking(current_version: &str) -> Result<UpdateInfo, St
         asset_name,
         asset_size,
         sha256_digest,
+        checksums_url: find_asset_url("checksums-sha256.txt"),
+        checksums_sig_url: find_asset_url("checksums-sha256.txt.sig"),
         notes,
     })
 }
@@ -419,7 +561,23 @@ pub fn download_installer_blocking(
     let part = updates_dir.join(format!("{safe_name}.part"));
 
     let ua = format!("PhaseMiX/{current_version}");
-    let (_sess, _conn, req, status, resp_len) = open_winhttp_get(url, &ua, None, 120_000)?;
+
+    let expected_sha256 = match (info.checksums_url.as_deref(), info.checksums_sig_url.as_deref())
+    {
+        (Some(sums_url), Some(sig_url)) => {
+            Some(fetch_verified_manifest_hash(sums_url, sig_url, asset_name, &ua)?)
+        }
+        _ => info.sha256_digest.clone(),
+    };
+    let expected_sha256 = expected_sha256.ok_or_else(|| {
+        "Release is missing both a signed checksum manifest and SHA-256 digest; refusing unverified install".to_string()
+    })?;
+
+    let (_sess, _conn, req, status, resp_len, final_url) =
+        open_winhttp_get(url, &ua, None, 120_000)?;
+    if !is_allowed_release_download_url(&final_url) {
+        return Err("Installer download redirected to an untrusted host".into());
+    }
     if !(200..300).contains(&status) {
         return Err(format!("Installer download returned HTTP {status}"));
     }
@@ -509,12 +667,10 @@ pub fn download_installer_blocking(
         return Err("Downloaded file is not a valid Windows installer".into());
     }
 
-    if let Some(expected) = &info.sha256_digest {
-        let actual: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
-        if !actual.eq_ignore_ascii_case(expected) {
-            let _ = fs::remove_file(&part);
-            return Err("Installer SHA-256 verification failed".into());
-        }
+    let actual: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    if !actual.eq_ignore_ascii_case(&expected_sha256) {
+        let _ = fs::remove_file(&part);
+        return Err("Installer SHA-256 verification failed".into());
     }
 
     if dest.exists() {
@@ -651,9 +807,56 @@ mod tests {
         assert!(is_allowed_release_download_url(
             "https://objects.githubusercontent.com/github-production-release-asset/123"
         ));
+        assert!(is_allowed_release_download_url(
+            "https://release-assets.githubusercontent.com/github-production-release-asset/456"
+        ));
         assert!(!is_allowed_release_download_url("https://evil.example.com/setup.exe"));
         assert!(!is_allowed_release_download_url(
             "http://github.com/kuberbassi/PhaseMiX/releases/download/v3.8.0/PhaseMiX.exe"
         ));
+    }
+
+    #[test]
+    fn embedded_ed25519_public_key_has_valid_spki_header() {
+        let spki = BASE64_STANDARD
+            .decode(UPDATE_SIGNING_PUBLIC_KEY_B64.trim())
+            .unwrap();
+        assert_eq!(spki.len(), 44);
+        assert_eq!(&spki[..12], &ED25519_SPKI_PREFIX);
+    }
+
+    #[test]
+    fn ed25519_manifest_verification_accepts_valid_and_rejects_tampered() {
+        use ring::rand::SystemRandom;
+        use ring::signature::{Ed25519KeyPair, KeyPair};
+
+        let rng = SystemRandom::new();
+        let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
+        let kp = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).unwrap();
+        let mut spki = Vec::with_capacity(44);
+        spki.extend_from_slice(&ED25519_SPKI_PREFIX);
+        spki.extend_from_slice(kp.public_key().as_ref());
+        let pub_b64 = BASE64_STANDARD.encode(&spki);
+
+        let manifest = b"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  PhaseMiX-3.8.7-windows-x64-setup.exe\n";
+        let sig_b64 = BASE64_STANDARD.encode(kp.sign(manifest).as_ref());
+
+        assert!(verify_ed25519_signature(manifest, &sig_b64, &pub_b64).is_ok());
+        assert!(verify_ed25519_signature(b"tampered", &sig_b64, &pub_b64).is_err());
+        assert!(verify_ed25519_signature(manifest, "not-base64!!!", &pub_b64).is_err());
+        assert!(
+            verify_ed25519_signature(manifest, &sig_b64, UPDATE_SIGNING_PUBLIC_KEY_B64).is_err()
+        );
+    }
+
+    #[test]
+    fn parse_checksum_for_asset_matches_standard_and_binary_mode() {
+        let hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        let manifest = format!("\n{hash} *PhaseMiX-3.8.7-windows-x64-setup.exe\n");
+        assert_eq!(
+            parse_checksum_for_asset(&manifest, "PhaseMiX-3.8.7-windows-x64-setup.exe").as_deref(),
+            Some(hash)
+        );
+        assert!(parse_checksum_for_asset(&manifest, "Other.exe").is_none());
     }
 }

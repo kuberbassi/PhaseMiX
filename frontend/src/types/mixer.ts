@@ -152,6 +152,8 @@ export interface UpdateInfo {
   assetName?: string | null;
   assetSize: number;
   sha256Digest?: string | null;
+  checksumsUrl?: string | null;
+  checksumsSigUrl?: string | null;
   notes: string;
 }
 
