@@ -1,6 +1,6 @@
 [package]
 name = "phasemix"
-version = "3.8.8"
+version = "3.8.9"
 description = "PhaseMiX multi-output Windows WASAPI router & studio console"
 authors = ["Kuber Bassi"]
 license = "GPL-3.0-only"
