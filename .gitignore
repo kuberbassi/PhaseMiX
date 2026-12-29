@@ -18,3 +18,10 @@ Thumbs.db
 # Landing site
 site/node_modules/
 site/dist/
+
+# Local AI agent instructions & skills
+AGENTS.md
+AGENT.md
+CLAUDE.md
+.agents/
+.claude/
