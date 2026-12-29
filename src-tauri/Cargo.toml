@@ -2,7 +2,7 @@
 name = "phasemix"
 version = "3.8.8"
 description = "PhaseMiX multi-output Windows WASAPI router & studio console"
-authors = ["kuberbassi"]
+authors = ["Kuber Bassi"]
 license = "GPL-3.0-only"
 edition = "2024"
 
