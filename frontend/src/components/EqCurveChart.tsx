@@ -183,19 +183,54 @@ export const EqCurveChart = memo(function EqCurveChart({
 
   const inverted = role !== "intex" && Boolean(mixer[`${role}_invert` as keyof MixerState]);
   const activeColor = inverted ? "#f59e0b" : ROLE_META[role].color;
+  const activeCurve = curves.find((c) => c.active);
+  const fillPath = activeCurve
+    ? `${activeCurve.path} L${W},${ZERO_Y.toFixed(1)} L0,${ZERO_Y.toFixed(1)} Z`
+    : "";
+  const gradId = `eq-fill-${role}`;
 
   return (
     <div className="mt-2.5 rounded-lg border border-white/[0.05] bg-[#0e1014] px-2.5 py-2">
       <div className="mb-1 flex items-center justify-between text-[10px] text-zinc-500">
         <span>Frequency Curve (20 Hz – 20 kHz)</span>
         <div className="flex items-center gap-2">
+          {role !== "intex" && Number(mixer[`${role}_hpf_hz` as keyof MixerState] ?? 0) > 20 && (
+            <span className="font-mono text-zinc-400">
+              HPF {Number(mixer[`${role}_hpf_hz` as keyof MixerState])} Hz
+            </span>
+          )}
           {inverted && <span className="font-mono text-amber-300">180° INV</span>}
           <span className="font-mono" style={{ color: activeColor }}>
             {ROLE_META[role].label}
           </span>
         </div>
       </div>
-      <svg viewBox={`0 0 ${W} ${H}`} className="h-[62px] w-full overflow-visible">
+      <svg viewBox={`0 0 ${W} ${H}`} className="h-[64px] w-full overflow-visible">
+        <defs>
+          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={activeColor} stopOpacity="0.22" />
+            <stop offset="100%" stopColor={activeColor} stopOpacity="0.02" />
+          </linearGradient>
+        </defs>
+        {[12, 0, -12].map((db) => {
+          const y = (H - ((db - DB_MIN) / (DB_MAX - DB_MIN)) * H).toFixed(1);
+          return (
+            <g key={db}>
+              <line
+                x1={0}
+                y1={y}
+                x2={W}
+                y2={y}
+                stroke={db === 0 ? "rgba(255,255,255,0.14)" : "rgba(255,255,255,0.045)"}
+                strokeDasharray={db === 0 ? "3 3" : undefined}
+                strokeWidth={1}
+              />
+              <text x={2} y={Number(y) - 2} fill="#52525b" fontSize={7.5}>
+                {db > 0 ? `+${db}` : db}
+              </text>
+            </g>
+          );
+        })}
         {[100, 1000, 10000].map((hz) => {
           const x = freqX(hz).toFixed(1);
           return (
@@ -207,15 +242,7 @@ export const EqCurveChart = memo(function EqCurveChart({
             </g>
           );
         })}
-        <line
-          x1={0}
-          y1={ZERO_Y.toFixed(1)}
-          x2={W}
-          y2={ZERO_Y.toFixed(1)}
-          stroke="rgba(255,255,255,0.12)"
-          strokeDasharray="3 3"
-          strokeWidth={1}
-        />
+        {fillPath && <path d={fillPath} fill={`url(#${gradId})`} />}
         {curves
           .filter((c) => !c.active)
           .map((c) => (
@@ -228,18 +255,15 @@ export const EqCurveChart = memo(function EqCurveChart({
               strokeWidth={1.2}
             />
           ))}
-        {curves
-          .filter((c) => c.active)
-          .map((c) => (
-            <path
-              key={c.role}
-              d={c.path}
-              fill="none"
-              stroke={activeColor}
-              strokeWidth={2}
-              strokeLinecap="round"
-            />
-          ))}
+        {activeCurve && (
+          <path
+            d={activeCurve.path}
+            fill="none"
+            stroke={activeColor}
+            strokeWidth={2}
+            strokeLinecap="round"
+          />
+        )}
       </svg>
     </div>
   );

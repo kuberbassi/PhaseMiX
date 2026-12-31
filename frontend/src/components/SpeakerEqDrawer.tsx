@@ -56,7 +56,7 @@ export const SpeakerEqDrawer = memo(function SpeakerEqDrawer({
     winVol?.name && /bt|bluetooth|stone|anc|earbuds|soundcore|jbl|sony|bose|marshall|airpods/i.test(winVol.name)
   );
   const lowWinDb = Boolean(
-    winVol && (winVol.mute || (winVol.volume_pct < 75 && winVol.db != null && winVol.db < -8))
+    winVol && (winVol.mute || (winVol.volume_pct < 50 && winVol.db != null && winVol.db < -12))
   );
 
   const modeKey = `${role}_mode` as keyof MixerState;
@@ -72,13 +72,9 @@ export const SpeakerEqDrawer = memo(function SpeakerEqDrawer({
     } as Partial<MixerState>);
 
   const snapDelayTarget =
-    role === "laptop"
-      ? intexIsWireless
-        ? btTargetMs
-        : 0
-      : role === "intex"
-        ? 0
-        : 0;
+    (role === "laptop" || role === "boat") && intexIsWireless
+      ? btTargetMs
+      : 0;
 
   return (
     <div className="@container rounded-b-2xl border-t border-white/[0.06] bg-[#16181d] px-3.5 py-3.5 sm:px-4">
@@ -243,8 +239,8 @@ export const SpeakerEqDrawer = memo(function SpeakerEqDrawer({
                 ))}
                 <WarmTooltip
                   content={
-                    role === "laptop" && intexIsWireless
-                      ? `Snap Built-in delay to ${btTargetMs} ms to match Bluetooth`
+                    (role === "laptop" || role === "boat") && intexIsWireless
+                      ? `Snap ${role === "laptop" ? "Built-in" : "Auxiliary"} delay to ${btTargetMs} ms to match Bluetooth`
                       : "Snap to 0 ms reference"
                   }
                   surfaceColor="#242730"

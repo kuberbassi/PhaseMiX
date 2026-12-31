@@ -121,20 +121,20 @@ export const LiveProtectionSummary = memo(function LiveProtectionSummary({
   return (
     <span className="inline-flex items-center gap-2 text-[11px] text-zinc-500">
       {enabled ? (
-        <>
+        limiting ? (
+          <span className="inline-flex items-center gap-1 font-mono text-[10.5px] tabular-nums whitespace-nowrap text-amber-300/95">
+            <ShieldWarning size={13} className="text-amber-400" />
+            Limiting {worstGr.toFixed(1)} dB
+          </span>
+        ) : (
           <span
-            aria-hidden={!limiting}
-            className={`inline-flex w-[98px] justify-end font-mono text-[10.5px] tabular-nums whitespace-nowrap text-amber-300/90 transition-opacity duration-150 ${
-              limiting ? "opacity-100" : "pointer-events-none opacity-0"
-            }`}
+            className="inline-flex items-center gap-1.5 whitespace-nowrap"
+            title={`Ear-Safe cap active at ${maxMaster}% • ${ceilingDb} dB`}
           >
-            {limiting ? `Limit ${worstGr.toFixed(1)} dB` : "Limit 0.0 dB"}
-          </span>
-          <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
             <ShieldCheck size={13} className="text-[#22c55e]" />
-            Ear-Safe Cap {maxMaster}% • {ceilingDb} dB
+            Protected
           </span>
-        </>
+        )
       ) : (
         <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
           <ShieldWarning size={13} className="text-amber-400" />

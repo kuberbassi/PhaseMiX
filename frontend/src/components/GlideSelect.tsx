@@ -75,8 +75,8 @@ const GlideSelect: React.FC<GlideSelectProps> = ({
   menuWidth = 176,
   placement = 'bottom',
   align = 'left',
-  popDuration = 180,
-  glideDuration = 220,
+  popDuration = 210,
+  glideDuration = 240,
   rememberPosition = true,
   disabled = false,
   ariaLabel = 'Select',
@@ -99,7 +99,7 @@ const GlideSelect: React.FC<GlideSelectProps> = ({
   const id = useId();
   const S = SIZES[size] ?? SIZES.md;
   const step = S.row + GAP;
-  const popOut = Math.round((popDuration * 2) / 3);
+  const popOut = Math.round(popDuration * 0.65);
 
   useLayoutEffect(() => {
     if (phase !== 'open') return;
@@ -109,24 +109,27 @@ const GlideSelect: React.FC<GlideSelectProps> = ({
     const r = root.getBoundingClientRect();
     const need = el.offsetHeight + MENU_GAP;
     setSide(
-      placement === 'bottom' && r.bottom + need > window.innerHeight
+      placement === 'bottom' && r.bottom + need > window.innerHeight - 12
         ? 'top'
-        : placement === 'top' && r.top - need < 0
+        : placement === 'top' && r.top - need < 12
           ? 'bottom'
           : placement
     );
     el.style.transitionDuration = instant.current ? '0ms' : '';
     el.dataset.state = 'closed';
-    void el.offsetHeight;
-    el.dataset.state = 'open';
+    const rafId = requestAnimationFrame(() => {
+      if (menuRef.current) menuRef.current.dataset.state = 'open';
+    });
     const p = pillRef.current;
     if (p) {
       p.style.transition = 'none';
       p.style.transform = `translateY(${Math.max(0, selected) * step}px)`;
       p.style.opacity = '0';
-      void p.offsetHeight;
-      p.style.transition = '';
+      requestAnimationFrame(() => {
+        if (pillRef.current) pillRef.current.style.transition = '';
+      });
     }
+    return () => cancelAnimationFrame(rafId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase]);
 
@@ -167,7 +170,7 @@ const GlideSelect: React.FC<GlideSelectProps> = ({
   const pick = (i: number, viaKey: boolean) => {
     const it = items[i];
     if (!it) {
-      close('instant');
+      close('pop');
       return;
     }
     if (it.value !== current) {
@@ -175,7 +178,7 @@ const GlideSelect: React.FC<GlideSelectProps> = ({
       onChange?.(it.value, it);
       if (!viaKey && rootRef.current) rootRef.current.dataset.swap = '';
     }
-    close('instant');
+    close('pop');
     triggerRef.current?.focus({ preventScroll: true });
   };
 
@@ -322,8 +325,8 @@ const GlideSelect: React.FC<GlideSelectProps> = ({
       {phase !== 'closed' ? (
         <div
           ref={menuRef}
-          className="absolute z-20 min-w-full overflow-hidden border border-white/[0.08] scale-95 p-1 opacity-0 [width:var(--gs-menu-w)] [border-radius:var(--gs-radius)] [background:var(--gs-surface)] [box-shadow:0_12px_32px_rgba(0,0,0,0.65)] [transform-origin:var(--gs-origin)] [transition:opacity_var(--gs-pop)_cubic-bezier(0.23,1,0.32,1),transform_var(--gs-pop)_cubic-bezier(0.23,1,0.32,1)] data-[state=open]:scale-100 data-[state=open]:opacity-100 data-[state=closed]:pointer-events-none data-[state=closed]:[transition-duration:var(--gs-pop-out)] data-[side=bottom]:top-[calc(100%+6px)] data-[side=top]:bottom-[calc(100%+6px)] data-[align=left]:left-0 data-[align=right]:right-0 motion-reduce:[transform:none]! motion-reduce:[transition:opacity_var(--gs-pop)_ease] motion-reduce:data-[state=closed]:[transition-duration:var(--gs-pop-out)]"
-          data-state="open"
+          className="pm-scroll absolute z-20 max-h-[260px] min-w-full overflow-x-hidden overflow-y-auto border border-white/[0.11] p-1 opacity-0 backdrop-blur-xl [width:var(--gs-menu-w)] [border-radius:var(--gs-radius)] [background:color-mix(in_srgb,var(--gs-surface)_92%,transparent)] [box-shadow:0_16px_42px_rgba(0,0,0,0.68),0_0_0_1px_rgba(255,255,255,0.04)_inset] [transform:translateY(-6px)_scale(0.96)] [transform-origin:var(--gs-origin)] [transition:opacity_var(--gs-pop)_cubic-bezier(0.16,1,0.3,1),transform_var(--gs-pop)_cubic-bezier(0.16,1,0.3,1)] data-[state=open]:[transform:translateY(0)_scale(1)] data-[state=open]:opacity-100 data-[state=closed]:pointer-events-none data-[state=closed]:[transition-duration:var(--gs-pop-out)] data-[side=bottom]:top-[calc(100%+6px)] data-[side=top]:bottom-[calc(100%+6px)] data-[side=top]:[transform:translateY(6px)_scale(0.96)] data-[align=left]:left-0 data-[align=right]:right-0 motion-reduce:[transform:none]! motion-reduce:[transition:opacity_var(--gs-pop)_ease] motion-reduce:data-[state=closed]:[transition-duration:var(--gs-pop-out)]"
+          data-state="closed"
           data-side={side}
           data-align={align}
         >

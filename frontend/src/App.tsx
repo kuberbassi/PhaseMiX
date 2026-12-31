@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowsClockwise,
+  ArrowsLeftRight,
   Bluetooth,
   CheckCircle,
   Compass,
@@ -13,6 +14,8 @@ import {
   Layout,
   LinkBreak,
   LinkSimple,
+  Metronome,
+  Microphone,
   MoonStars,
   MusicNotes,
   Play,
@@ -28,6 +31,7 @@ import {
   Stop,
   X,
 } from "@phosphor-icons/react";
+import { FirstRunWizardModal } from "@/components/FirstRunWizardModal";
 import GlideSelect, { type GlideSelectOption } from "@/components/GlideSelect";
 import {
   LiveLedMeter,
@@ -36,6 +40,7 @@ import {
   LiveTelemetryFooter,
 } from "@/components/LiveWidgets";
 import { PillVolumeSlider } from "@/components/PillVolumeSlider";
+import { ProfileSwitcher } from "@/components/ProfileSwitcher";
 import { SmoothCollapse } from "@/components/SmoothCollapse";
 import { SpeakerRow } from "@/components/SpeakerRow";
 import SplitFlapText from "@/components/SplitFlapText";
@@ -57,6 +62,15 @@ import {
   type FastMetersResponse,
   type ToastEvent,
 } from "@/lib/api";
+import {
+  isWizardDismissed,
+  loadPairDelay,
+  loadProfiles,
+  persistProfiles,
+  savePairDelay,
+  setWizardDismissed,
+  type SavedSetupProfile,
+} from "@/lib/setupStorage";
 import { telemetryStore } from "@/lib/telemetryStore";
 import {
   POSITION_PRESETS,
@@ -182,6 +196,49 @@ export function App() {
   const [delayLinked, setDelayLinked] = useState<boolean>(
     () => localStorage.getItem("phasemix_delay_linked") === "1"
   );
+  const [vbTipDismissed, setVbTipDismissed] = useState<boolean>(
+    () => localStorage.getItem("phasemix_vb_tip_dismissed") === "1"
+  );
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const wizardCheckedRef = useRef(false);
+  const [profiles, setProfiles] = useState<SavedSetupProfile[]>(() => loadProfiles());
+  const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
+  const selectedRef = useRef(selected);
+  const mixerStateRef = useRef(mixer);
+  useEffect(() => {
+    selectedRef.current = selected;
+  }, [selected]);
+  useEffect(() => {
+    mixerStateRef.current = mixer;
+  }, [mixer]);
+  const [roleLabels, setRoleLabels] = useState<Record<Role, string>>(() => {
+    const defaults: Record<Role, string> = {
+      intex: "Primary Output",
+      laptop: "Secondary Output",
+      boat: "Auxiliary Output",
+    };
+    try {
+      const raw = localStorage.getItem("phasemix_role_labels");
+      if (!raw) return defaults;
+      const parsed = JSON.parse(raw) as Partial<Record<Role, string>>;
+      return {
+        intex: parsed.intex?.trim() || defaults.intex,
+        laptop: parsed.laptop?.trim() || defaults.laptop,
+        boat: parsed.boat?.trim() || defaults.boat,
+      };
+    } catch {
+      return defaults;
+    }
+  });
+  const handleRenameRole = useCallback((role: Role, nextName: string) => {
+    setRoleLabels((prev) => {
+      const updated = { ...prev, [role]: nextName };
+      try {
+        localStorage.setItem("phasemix_role_labels", JSON.stringify(updated));
+      } catch {}
+      return updated;
+    });
+  }, []);
   const showThirdSpeaker = thirdSpeakerManual || Boolean(selected.boat_id);
   const showThirdRef = useRef(showThirdSpeaker);
   const delayLinkedRef = useRef(delayLinked);
@@ -254,6 +311,15 @@ export function App() {
       setDevices(data);
       setSelected(data.selected);
       if (data.win_vols) setWinVols(data.win_vols);
+      if (!wizardCheckedRef.current) {
+        wizardCheckedRef.current = true;
+        if (
+          !isWizardDismissed() &&
+          (!data.has_virtual_cable || !data.selected.intex_id || !data.selected.laptop_id)
+        ) {
+          setWizardOpen(true);
+        }
+      }
     } catch {
       // Backend starting up
     }
@@ -556,6 +622,19 @@ export function App() {
           next.master_vol = next.protection_max_master;
           toSend.master_vol = next.protection_max_master;
         }
+        if (
+          toSend.intex_delay_ms !== undefined ||
+          toSend.laptop_delay_ms !== undefined ||
+          toSend.boat_delay_ms !== undefined ||
+          toSend.calibrated_delay_ms !== undefined
+        ) {
+          savePairDelay(selectedRef.current, {
+            intex_delay_ms: next.intex_delay_ms,
+            laptop_delay_ms: next.laptop_delay_ms,
+            boat_delay_ms: next.boat_delay_ms,
+            calibrated_delay_ms: next.calibrated_delay_ms ?? null,
+          });
+        }
         return next;
       });
       pendingPatchRef.current = { ...pendingPatchRef.current, ...toSend };
@@ -644,14 +723,95 @@ export function App() {
     async (key: keyof StatusPayload["selected"], val: string) => {
       const next = { ...selected, [key]: val };
       setSelected(next);
+      setActiveProfileId(null);
       try {
         const res = await mixerApi.setDevices(next);
         applyFullPayload(res, true);
+        // Auto-restore calibrated delay memory for this exact speaker pair (on swap or BT reconnect)
+        if (key !== "input_id") {
+          const remembered = loadPairDelay(res.selected ?? next);
+          if (remembered) {
+            const curIntex = res.mixer?.intex_delay_ms ?? mixerStateRef.current.intex_delay_ms;
+            const curLaptop = res.mixer?.laptop_delay_ms ?? mixerStateRef.current.laptop_delay_ms;
+            const curBoat = res.mixer?.boat_delay_ms ?? mixerStateRef.current.boat_delay_ms;
+            if (
+              remembered.intex_delay_ms !== curIntex ||
+              remembered.laptop_delay_ms !== curLaptop ||
+              remembered.boat_delay_ms !== curBoat
+            ) {
+              patchMixer({
+                intex_delay_ms: remembered.intex_delay_ms,
+                laptop_delay_ms: remembered.laptop_delay_ms,
+                boat_delay_ms: remembered.boat_delay_ms,
+                calibrated_delay_ms: remembered.calibrated_delay_ms ?? null,
+              });
+              const displayMs = Math.max(
+                remembered.intex_delay_ms,
+                remembered.laptop_delay_ms,
+                remembered.calibrated_delay_ms ?? 0
+              );
+              showToast(`Restored ${displayMs} ms delay for this speaker pair`, "info");
+            }
+          }
+        }
       } catch {
         // Ignored on offline
       }
     },
-    [selected, applyFullPayload]
+    [selected, applyFullPayload, patchMixer, showToast]
+  );
+
+  const handleSaveProfile = useCallback(
+    (name: string) => {
+      const { test_mode: _t, solo: _s, ...savedMixer } = mixerStateRef.current;
+      const existing = profiles.find((p) => p.name.toLowerCase() === name.toLowerCase());
+      const id = existing?.id ?? `prof_${Date.now()}`;
+      const record: SavedSetupProfile = {
+        id,
+        name,
+        updatedAt: Date.now(),
+        selected: { ...selectedRef.current },
+        roleLabels: { ...roleLabels },
+        showThirdSpeaker: showThirdRef.current,
+        mixer: savedMixer,
+      };
+      const next = persistProfiles([record, ...profiles.filter((p) => p.id !== id)]);
+      setProfiles(next);
+      setActiveProfileId(id);
+      showToast(`Saved setup "${name}"`, "success");
+    },
+    [profiles, roleLabels, showToast]
+  );
+
+  const handleApplyProfile = useCallback(
+    async (profile: SavedSetupProfile) => {
+      setActiveProfileId(profile.id);
+      setRoleLabels({ ...profile.roleLabels });
+      try {
+        localStorage.setItem("phasemix_role_labels", JSON.stringify(profile.roleLabels));
+      } catch {}
+      setThirdSpeakerManual(profile.showThirdSpeaker);
+      setSelected(profile.selected);
+      try {
+        const res = await mixerApi.setDevices(profile.selected);
+        applyFullPayload(res, false);
+      } catch {
+        // Continue applying tuning patch offline
+      }
+      patchMixer(profile.mixer);
+      showToast(`Loaded setup "${profile.name}"`, "success");
+    },
+    [applyFullPayload, patchMixer, showToast]
+  );
+
+  const handleDeleteProfile = useCallback(
+    (id: string) => {
+      const next = persistProfiles(profiles.filter((p) => p.id !== id));
+      setProfiles(next);
+      if (activeProfileId === id) setActiveProfileId(null);
+      showToast("Deleted saved setup", "info");
+    },
+    [profiles, activeProfileId, showToast]
   );
 
   const intexDeviceObj = useMemo(
@@ -857,6 +1017,14 @@ export function App() {
     try {
       const res = await mixerApi.calibrateSyncDelay();
       applyFullPayload(res.status, true);
+      if (res.ok && res.status?.mixer) {
+        savePairDelay(res.status.selected ?? selectedRef.current, {
+          intex_delay_ms: res.status.mixer.intex_delay_ms,
+          laptop_delay_ms: res.status.mixer.laptop_delay_ms,
+          boat_delay_ms: res.status.mixer.boat_delay_ms,
+          calibrated_delay_ms: res.status.mixer.calibrated_delay_ms ?? null,
+        });
+      }
       setCalError(!res.ok);
       setCalStatus(res.message);
       showToast(res.message, res.ok ? "success" : "warn");
@@ -1121,14 +1289,14 @@ export function App() {
                   />
                   {running ? "Active" : "Paused"}
                 </span>
-                <div className="hidden opacity-90 lg:block">
+                <div className="hidden opacity-95 lg:block">
                   <SplitFlapText
                     text={flapText}
                     padTo={13}
                     fontSize={13}
-                    tileColor="#1e2026"
-                    textColor="#e4e4e7"
-                    tileRadius={4}
+                    tileColor="#262933"
+                    textColor="#f4f4f5"
+                    tileRadius={5}
                     gap={2}
                     charset="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+-:. "
                     flipsPerChar={2}
@@ -1543,9 +1711,17 @@ export function App() {
                             />
                           </div>
 
-                          <div className="flex h-8 w-8 shrink-0 items-center justify-center text-zinc-600">
-                            <SlidersHorizontal size={16} />
-                          </div>
+                          <WarmTooltip
+                            content="Loopback capture follows your Windows device level"
+                            side="left"
+                            surfaceColor="#242730"
+                            inkColor="#f4f5f7"
+                            size="sm"
+                          >
+                            <div className="flex h-8 w-8 shrink-0 items-center justify-center text-zinc-700">
+                              <SlidersHorizontal size={16} />
+                            </div>
+                          </WarmTooltip>
                         </div>
                       </div>
                     </div>
@@ -1560,7 +1736,7 @@ export function App() {
                         Active speakers
                       </h2>
                       <span className="rounded-md border border-white/[0.08] bg-white/[0.04] px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
-                        {showThirdSpeaker ? "5.2" : "4.2"}
+                        {showThirdSpeaker ? "3 Outputs" : "2 Outputs"}
                       </span>
                     </div>
 
@@ -1651,8 +1827,8 @@ export function App() {
                   <div className="flex flex-col gap-2">
                     <SpeakerRow
                       role="intex"
-                      name="Primary 2.2"
-                      sublabel={intexIsWireless ? "Bluetooth" : "Wired · Subs"}
+                      name={roleLabels.intex}
+                      sublabel={intexIsWireless ? "Bluetooth" : "Wired"}
                       icon={intexIsWireless ? <Bluetooth size={17} /> : <SpeakerHigh size={17} />}
                       expanded={expandedRole === "intex"}
                       onToggleExpand={toggleIntexExpand}
@@ -1666,12 +1842,13 @@ export function App() {
                       onPatch={patchMixer}
                       onSetWinVol={handleSetWinVol}
                       onPinWinVol={handlePinWinVol}
+                      onRename={handleRenameRole}
                     />
 
                     <SpeakerRow
                       role="laptop"
-                      name="Built-in Speakers"
-                      sublabel="Near-Field · 2.0"
+                      name={roleLabels.laptop}
+                      sublabel="Near-Field"
                       icon={<Laptop size={17} />}
                       expanded={expandedRole === "laptop"}
                       onToggleExpand={toggleLaptopExpand}
@@ -1685,12 +1862,13 @@ export function App() {
                       onPatch={patchMixer}
                       onSetWinVol={handleSetWinVol}
                       onPinWinVol={handlePinWinVol}
+                      onRename={handleRenameRole}
                     />
 
                     {showThirdSpeaker && (
                       <SpeakerRow
                         role="boat"
-                        name="Auxiliary Speaker"
+                        name={roleLabels.boat}
                         sublabel="Optional · Fill"
                         icon={<Bluetooth size={17} />}
                         expanded={expandedRole === "boat"}
@@ -1705,8 +1883,119 @@ export function App() {
                         onPatch={patchMixer}
                         onSetWinVol={handleSetWinVol}
                         onPinWinVol={handlePinWinVol}
+                        onRename={handleRenameRole}
                       />
                     )}
+
+                    {/* First-run setup hint shown only when no virtual loopback cable is detected */}
+                    {devices && !devices.has_virtual_cable && !vbTipDismissed && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-500/20 bg-sky-500/[0.06] px-3.5 py-2 text-[11px] text-sky-100/90">
+                        <span className="min-w-0">
+                          No virtual loopback cable detected. Install{" "}
+                          <button
+                            type="button"
+                            onClick={() => handleOpenReleasePage("https://vb-audio.com/Cable/")}
+                            className="font-semibold text-sky-300 underline underline-offset-2 hover:text-sky-200"
+                          >
+                            VB-Audio Virtual Cable
+                          </button>{" "}
+                          (or pick an existing loopback input) for system-wide routing.
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setVbTipDismissed(true);
+                            try {
+                              localStorage.setItem("phasemix_vb_tip_dismissed", "1");
+                            } catch {}
+                          }}
+                          aria-label="Dismiss virtual cable tip"
+                          className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-sky-200/70 transition hover:bg-sky-500/20 hover:text-white"
+                        >
+                          <X size={11} weight="bold" />
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Compact 1-line Quick Sync & Check bar */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.06] bg-[#1a1c21] px-3.5 py-2 sm:px-4">
+                      <span className="text-[11px] font-medium text-zinc-400">
+                        Quick Sync
+                        {mixer.calibrated_delay_ms != null && (
+                          <span className="ml-2 rounded bg-emerald-500/12 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
+                            {mixer.calibrated_delay_ms} ms
+                          </span>
+                        )}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <ProfileSwitcher
+                          profiles={profiles}
+                          activeProfileId={activeProfileId}
+                          onApply={(p) => void handleApplyProfile(p)}
+                          onSave={handleSaveProfile}
+                          onDelete={handleDeleteProfile}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setWizardOpen(true)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-white/[0.06] bg-[#22242b] px-2 py-1 text-[11px] font-medium text-zinc-300 transition hover:bg-[#2b2e37] hover:text-white"
+                        >
+                          <Compass size={12} />
+                          Setup
+                        </button>
+                        <button
+                          type="button"
+                          disabled={calibrating}
+                          onClick={() => void handleAutoCalibrate()}
+                          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                            calibrating
+                              ? "cursor-wait border-emerald-500/40 bg-emerald-500/15 text-emerald-200 animate-pulse"
+                              : "border-white/[0.09] bg-white/[0.07] text-zinc-100 hover:bg-white/[0.13]"
+                          }`}
+                        >
+                          <Microphone size={12} weight={calibrating ? "fill" : "regular"} />
+                          {calibrating ? "Measuring..." : "Auto-Align"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            patchMixer({ test_mode: mixer.test_mode === "click" ? "off" : "click" })
+                          }
+                          className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition ${
+                            mixer.test_mode === "click"
+                              ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-200"
+                              : "border-white/[0.06] bg-[#22242b] text-zinc-300 hover:bg-[#2b2e37] hover:text-white"
+                          }`}
+                        >
+                          <Metronome size={12} />
+                          Click
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            patchMixer({ test_mode: mixer.test_mode === "lr" ? "off" : "lr" })
+                          }
+                          className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition ${
+                            mixer.test_mode === "lr"
+                              ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-200"
+                              : "border-white/[0.06] bg-[#22242b] text-zinc-300 hover:bg-[#2b2e37] hover:text-white"
+                          }`}
+                        >
+                          <ArrowsLeftRight size={12} />
+                          L/R
+                        </button>
+                        {mixer.test_mode !== "off" && (
+                          <button
+                            type="button"
+                            onClick={() => patchMixer({ test_mode: "off" })}
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/15 px-2 py-1 text-[11px] font-medium text-rose-200 transition hover:bg-rose-500/25"
+                          >
+                            <Stop size={11} />
+                            Stop
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   </div>
                 </section>
               </div>
@@ -1717,7 +2006,7 @@ export function App() {
                   <section className="flex h-full flex-col">
                     <div className="mb-2 flex items-center justify-between gap-2 px-1">
                       <h2 className="truncate text-xs font-medium text-zinc-400">
-                        {showThirdSpeaker ? "5.2 Soundstage & Presets" : "4.2 Soundstage & Presets"}
+                        Soundstage &amp; Presets
                       </h2>
                       <WarmTooltip
                         content="Toggle live 3D room soundstage visualizer"
@@ -1751,6 +2040,7 @@ export function App() {
                             paused={!stageOpen || compactMode || windowMinimized}
                             intexIsWireless={intexIsWireless}
                             showThirdSpeaker={showThirdSpeaker}
+                            roleLabels={roleLabels}
                             onSoloRole={handle3dSolo}
                           />
                         </Suspense>
@@ -1797,6 +2087,24 @@ export function App() {
             <LiveTelemetryFooter showThirdSpeaker={showThirdSpeaker} />
           </div>
         </motion.div>
+
+        <FirstRunWizardModal
+          open={wizardOpen}
+          hasVirtualCable={Boolean(devices?.has_virtual_cable)}
+          selected={selected}
+          inputOptions={inputOptions}
+          outputOptions={outputOptions}
+          calibratedDelayMs={mixer.calibrated_delay_ms}
+          calibrating={calibrating}
+          onClose={(dismissFuture) => {
+            setWizardOpen(false);
+            if (dismissFuture) setWizardDismissed(true);
+          }}
+          onSelectDevice={(k, v) => void handleDeviceChange(k, v)}
+          onOpenExternal={handleOpenReleasePage}
+          onAutoCalibrate={() => void handleAutoCalibrate()}
+          onTestClick={() => patchMixer({ test_mode: mixer.test_mode === "click" ? "off" : "click" })}
+        />
 
         <AnimatePresence>
           {toast && (

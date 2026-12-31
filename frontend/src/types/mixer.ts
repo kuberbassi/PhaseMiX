@@ -167,8 +167,8 @@ export interface UpdateProgress {
 export const POSITION_PRESETS: PositionPreset[] = [
   {
     id: "desk_triangle",
-    name: "Desk 4.2 Full Range",
-    subtitle: "Primary 2.2 full subs & stereo • Built-in near-field vocals & 20 kHz air",
+    name: "Desk Full Range",
+    subtitle: "Primary stereo & bass • Balanced near-field vocals & air",
     badge: "BALANCED",
     patch: {
       position_preset: "desk_triangle",
@@ -192,8 +192,8 @@ export const POSITION_PRESETS: PositionPreset[] = [
   },
   {
     id: "cinema_center",
-    name: "Cinema 4.2 Dialogue",
-    subtitle: "Wide primary L/R + deep rumble subs • Screen-locked dialogue focus",
+    name: "Cinema Dialogue",
+    subtitle: "Wide primary L/R + deeper bass • Clear center dialogue focus",
     badge: "MOVIES",
     patch: {
       position_preset: "cinema_center",
@@ -217,8 +217,8 @@ export const POSITION_PRESETS: PositionPreset[] = [
   },
   {
     id: "wide_room",
-    name: "Wide Room 4.2 Music",
-    subtitle: "Punchy 2.2 dual subs & full stereo • Sparkling near-field treble air",
+    name: "Wide Room Music",
+    subtitle: "Punchy primary stereo & low end • Open near-field treble air",
     badge: "MUSIC",
     patch: {
       position_preset: "wide_room",
@@ -243,7 +243,7 @@ export const POSITION_PRESETS: PositionPreset[] = [
   {
     id: "night_safe",
     name: "Night Ear-Safe",
-    subtitle: "-15 dB spike ceiling • 60% max cap • Tamed dual subs & clear voices",
+    subtitle: "-15 dB spike ceiling • 60% max cap • Tamed bass & clear voices",
     badge: "PROTECT",
     patch: {
       position_preset: "night_safe",
@@ -268,8 +268,8 @@ export const POSITION_PRESETS: PositionPreset[] = [
   },
   {
     id: "asym_desk",
-    name: "Offset Desk 4.2",
-    subtitle: "Balances off-center primary satellites while Built-in anchors center",
+    name: "Offset Desk",
+    subtitle: "Balances off-center primary speakers while secondary anchors center",
     badge: "OFFSET",
     patch: {
       position_preset: "asym_desk",
@@ -293,8 +293,8 @@ export const POSITION_PRESETS: PositionPreset[] = [
   },
   {
     id: "pure_mirror",
-    name: "Pure Flat 4.2",
-    subtitle: "0 dB flat reference across Primary 2.2 & Built-in 2.0 • 180 Hz sub-guard",
+    name: "Pure Flat",
+    subtitle: "0 dB flat reference across outputs • 180 Hz secondary sub-guard",
     badge: "FLAT",
     patch: {
       position_preset: "pure_mirror",

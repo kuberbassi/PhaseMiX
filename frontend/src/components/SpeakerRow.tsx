@@ -1,4 +1,4 @@
-import { Suspense, lazy, memo, type ReactNode } from "react";
+import { Suspense, lazy, memo, useState, type ReactNode } from "react";
 import { SlidersHorizontal, SpeakerSlash, WarningCircle, X } from "@phosphor-icons/react";
 import GlideSelect, { type GlideSelectOption } from "@/components/GlideSelect";
 import { LiveLedMeter } from "@/components/LiveWidgets";
@@ -26,6 +26,7 @@ interface SpeakerRowProps {
   onPatch: (patch: Partial<MixerState>) => void;
   onSetWinVol: (role: Role, pct: number) => void;
   onPinWinVol: (role: Role, pin: boolean) => void;
+  onRename?: (role: Role, newName: string) => void;
 }
 
 export const SpeakerRow = memo(function SpeakerRow({
@@ -45,7 +46,10 @@ export const SpeakerRow = memo(function SpeakerRow({
   onPatch,
   onSetWinVol,
   onPinWinVol,
+  onRename,
 }: SpeakerRowProps) {
+  const [editingName, setEditingName] = useState(false);
+  const [draftName, setDraftName] = useState(name);
   const volKey = `${role}_vol` as keyof MixerState;
   const muteKey = `${role}_mute` as keyof MixerState;
   const delayKey = `${role}_delay_ms` as keyof MixerState;
@@ -55,11 +59,30 @@ export const SpeakerRow = memo(function SpeakerRow({
   const soloBlocked = mixer.solo !== null && mixer.solo !== role;
   const muted = channelMuted || Boolean(mixer.master_mute) || soloBlocked;
   const delayMs = Number(mixer[delayKey] ?? 0);
-  const lowWinAtten = Boolean(
+  const [dismissedWinKey, setDismissedWinKey] = useState<string | null>(null);
+  const winPct = winVol ? Math.round(winVol.volume_pct) : null;
+  const winMuted = Boolean(selectedDeviceId && winVol?.mute);
+  // Only show the full warning banner when muted or severely attenuated (< 35% & < -18 dB),
+  // never permanently yelling at normal 50-74% listening levels.
+  const severeWinAtten = Boolean(
     selectedDeviceId &&
       winVol &&
-      (winVol.mute || (winVol.volume_pct < 75 && winVol.db != null && winVol.db < -8))
+      !winVol.mute &&
+      winVol.volume_pct < 35 &&
+      winVol.db != null &&
+      winVol.db < -18
   );
+  const moderateWinLow = Boolean(
+    selectedDeviceId &&
+      winVol &&
+      !winVol.mute &&
+      !severeWinAtten &&
+      winVol.volume_pct < 75 &&
+      winVol.db != null &&
+      winVol.db < -8
+  );
+  const warnKey = `${selectedDeviceId}:${winVol ? Math.floor(winVol.volume_pct / 5) : 0}`;
+  const showBanner = winMuted || (severeWinAtten && dismissedWinKey !== warnKey);
 
   const toggleMute = () => {
     if (soloBlocked) {
@@ -100,10 +123,66 @@ export const SpeakerRow = memo(function SpeakerRow({
               {muted ? <SpeakerSlash size={16} /> : icon}
             </button>
           </WarmTooltip>
-          <div className="min-w-0">
-            <div className="truncate text-[13px] font-medium text-zinc-100">{name}</div>
+          <div className="min-w-0 flex-1">
+            {editingName ? (
+              <input
+                type="text"
+                autoFocus
+                maxLength={28}
+                value={draftName}
+                onChange={(e) => setDraftName(e.target.value)}
+                onBlur={() => {
+                  const trimmed = draftName.trim();
+                  if (trimmed && trimmed !== name) onRename?.(role, trimmed);
+                  setEditingName(false);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    const trimmed = draftName.trim();
+                    if (trimmed && trimmed !== name) onRename?.(role, trimmed);
+                    setEditingName(false);
+                  } else if (e.key === "Escape") {
+                    setDraftName(name);
+                    setEditingName(false);
+                  }
+                }}
+                className="w-full rounded bg-white/[0.08] px-1.5 py-0.5 text-[13px] font-medium text-zinc-100 outline-none ring-1 ring-white/25"
+              />
+            ) : (
+              <div
+                onDoubleClick={() => {
+                  if (!onRename) return;
+                  setDraftName(name);
+                  setEditingName(true);
+                }}
+                title={onRename ? "Double-click to rename speaker" : undefined}
+                className={`truncate text-[13px] font-medium text-zinc-100 ${onRename ? "cursor-text" : ""}`}
+              >
+                {name}
+              </div>
+            )}
             <div className="truncate text-[11px] text-zinc-500">
               {sublabel} · {delayMs} ms
+              {moderateWinLow && winPct != null && (
+                <>
+                  {" · "}
+                  <WarmTooltip
+                    content={`Windows endpoint is at ${winPct}%${winVol?.db != null ? ` (${winVol.db} dB)` : ""}. Click to set 100%.`}
+                    side="top"
+                    surfaceColor="#242730"
+                    inkColor="#f4f5f7"
+                    size="sm"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onSetWinVol(role, 100)}
+                      className="rounded px-1 py-px font-mono text-[10px] text-zinc-400 transition hover:bg-white/[0.08] hover:text-zinc-100"
+                    >
+                      Win {winPct}%
+                    </button>
+                  </WarmTooltip>
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -169,26 +248,40 @@ export const SpeakerRow = memo(function SpeakerRow({
         </div>
       </div>
 
-      {/* Inline Low Windows Endpoint Volume Alert (catches -130 dB Bluetooth attenuation immediately) */}
-      {lowWinAtten && winVol && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-amber-500/15 bg-amber-500/[0.07] px-3.5 py-1.5 text-[11px] text-amber-200/95 sm:px-4">
-          <span className="flex min-w-0 items-center gap-1.5">
-            <WarningCircle size={13} className="shrink-0 text-amber-400" weight="fill" />
-            <span className="truncate">
-              {winVol.mute
-                ? "Windows speaker endpoint is muted"
-                : `Windows level is low (${Math.round(winVol.volume_pct)}% · ${winVol.db} dB) — reduces output`}
+      {/* Inline Windows Endpoint Alert — only when muted or critically low (< 35% & < -18 dB), dismissible */}
+      <SmoothCollapse open={showBanner && Boolean(winVol)}>
+        {winVol && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-amber-500/15 bg-amber-500/[0.06] px-3.5 py-1.5 text-[11px] text-amber-200/95 sm:px-4">
+            <span className="flex min-w-0 items-center gap-1.5">
+              <WarningCircle size={13} className="shrink-0 text-amber-400" weight="fill" />
+              <span className="truncate">
+                {winMuted
+                  ? "Windows speaker endpoint is muted"
+                  : `Windows level is very low (${winPct}% · ${winVol.db} dB) — reduces output`}
+              </span>
             </span>
-          </span>
-          <button
-            type="button"
-            onClick={() => onSetWinVol(role, 100)}
-            className="shrink-0 rounded-md border border-amber-400/35 bg-amber-500/20 px-2 py-0.5 font-mono text-[10.5px] font-medium text-amber-100 transition hover:bg-amber-500/30"
-          >
-            Set 100%
-          </button>
-        </div>
-      )}
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => onSetWinVol(role, winMuted ? Math.max(Math.round(winVol.saved_pct ?? 85), 50) : 100)}
+                className="rounded-md border border-amber-400/35 bg-amber-500/20 px-2 py-0.5 font-mono text-[10.5px] font-medium text-amber-100 transition hover:bg-amber-500/30"
+              >
+                {winMuted ? "Unmute" : "Set 100%"}
+              </button>
+              {!winMuted && (
+                <button
+                  type="button"
+                  onClick={() => setDismissedWinKey(warnKey)}
+                  aria-label="Dismiss low Windows volume notice"
+                  className="flex h-5 w-5 items-center justify-center rounded text-amber-200/60 transition hover:bg-amber-500/20 hover:text-amber-100"
+                >
+                  <X size={11} weight="bold" />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+      </SmoothCollapse>
 
       {/* Layout-free GPU-smooth drawer open/close transition */}
       <SmoothCollapse open={expanded}>
