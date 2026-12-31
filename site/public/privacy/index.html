@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy Policy | PhaseMiX</title>
+  <meta name="description" content="PhaseMiX Privacy Policy: local WASAPI audio routing, on-device microphone calibration, zero telemetry, and SHA-256 verified updates." />
+  <meta name="theme-color" content="#101310" />
+  <link rel="canonical" href="https://kuberbassi.github.io/PhaseMiX/privacy/" />
+  <link rel="icon" type="image/png" href="../icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh;
+      font-family: "DM Sans", system-ui, sans-serif;
+      color: #ecf0ec;
+      background: radial-gradient(circle at 20% 0%, rgba(132, 204, 22, 0.14), transparent 45%), #101310;
+      line-height: 1.7;
+    }
+    a { color: #bef264; text-decoration: none; text-underline-offset: 3px; }
+    a:hover { text-decoration: underline; }
+    .wrap { width: min(100%, 820px); margin: 0 auto; padding: 28px 20px 64px; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 32px; padding: 10px 18px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.1); background: rgba(20, 24, 20, 0.85); }
+    .brand { display: inline-flex; align-items: center; gap: 10px; color: #fff; font-family: "Space Grotesk", sans-serif; font-weight: 700; }
+    .brand img { width: 26px; height: 26px; border-radius: 8px; }
+    .nav { display: inline-flex; gap: 16px; font-size: 13.5px; color: rgba(236,240,236,0.72); }
+    .nav a[aria-current="page"] { color: #fff; font-weight: 600; }
+    main { padding: clamp(24px, 5vw, 48px); border-radius: 26px; border: 1px solid rgba(255,255,255,0.1); background: rgba(20, 24, 20, 0.9); }
+    .eyebrow { margin: 0 0 8px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #bef264; }
+    h1 { font-family: "Space Grotesk", sans-serif; margin: 0 0 10px; font-size: clamp(32px, 5vw, 44px); line-height: 1.06; }
+    .sub { margin: 0 0 8px; color: rgba(236,240,236,0.74); }
+    .date { display: inline-block; font-size: 13px; color: rgba(236,240,236,0.5); margin-bottom: 24px; }
+    section { padding: 20px 0; border-top: 1px solid rgba(255,255,255,0.08); }
+    h2 { font-family: "Space Grotesk", sans-serif; margin: 0 0 8px; font-size: 19px; color: #fff; }
+    p, li { margin: 0 0 10px; font-size: 14.5px; color: rgba(236,240,236,0.78); }
+    p:last-child { margin-bottom: 0; }
+    code { font-size: 12.5px; padding: 2px 6px; border-radius: 6px; background: rgba(255,255,255,0.08); }
+    footer { margin-top: 26px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; font-size: 13px; color: rgba(236,240,236,0.55); padding: 0 6px; }
+    footer a { color: rgba(236,240,236,0.82); }
+    .footer-links { display: inline-flex; gap: 16px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar">
+      <a class="brand" href="../"><img src="../icon.png" alt="" />PhaseMiX</a>
+      <nav class="nav" aria-label="Legal navigation"><a href="../">Home</a><a href="../privacy/" aria-current="page">Privacy</a><a href="../terms/">Terms</a></nav>
+    </header>
+    <main>
+      <p class="eyebrow">Privacy Policy</p>
+      <h1>Privacy Policy</h1>
+      <p class="sub">PhaseMiX processes audio entirely on your Windows PC. No accounts, no cloud audio upload, and no analytics.</p>
+      <span class="date">Effective date: December 31, 2026</span>
+      <section>
+        <h2>1. Local audio &amp; calibration</h2>
+        <p>PhaseMiX is developed by <strong>Kuber Bassi</strong> (<a href="https://kuberbassi.com" target="_blank" rel="noreferrer">kuberbassi.com</a>). WASAPI loopback capture, ring buffering, DSP processing, and Auto-Align microphone calibration all run strictly in memory on your PC. Recorded calibration chirps are analyzed immediately with a matched filter to estimate speaker delay and are never saved to disk or transmitted anywhere.</p>
+      </section>
+      <section>
+        <h2>2. Local configuration &amp; updates</h2>
+        <p>Speaker assignments, EQ/DSP settings, presets, and delay values are stored locally on your machine. The native updater checks GitHub Releases (<code>api.github.com/repos/kuberbassi/PhaseMiX/releases/latest</code>) and verifies downloaded updates with SHA-256 checksums without sending audio or personal data.</p>
+      </section>
+      <section>
+        <h2>3. Website &amp; contact</h2>
+        <p>This website sets no tracking cookies and uses no analytics scripts. Questions? Email <a href="mailto:me@kuberbassi.com">me@kuberbassi.com</a>.</p>
+      </section>
+    </main>
+    <footer>
+      <span>&copy; 2026 <a href="https://kuberbassi.com">Kuber Bassi</a></span>
+      <div class="footer-links"><a href="../privacy/">Privacy</a><a href="../terms/">Terms</a><a href="https://github.com/kuberbassi/PhaseMiX">GitHub</a><a href="mailto:me@kuberbassi.com">Email</a></div>
+    </footer>
+  </div>
+</body>
+</html>
