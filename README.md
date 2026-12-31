@@ -64,12 +64,13 @@ The tray mode defers the main WebView until needed. The app also reduces WebView
 
 | Module | Highlights |
 | :--- | :--- |
-| **4.2 / 5.2 Routing** | **Primary 2.2** (full bass + satellites) + **Built-in 2.0** (near-field vocals & air) + optional **3rd Speaker** |
-| **Smart Delay & Sync** | `0–450 ms` per-channel delay (`±2 ms` steps), auto BT drift lock (`±400 ppm`), saved across presets |
-| **Per-Speaker Studio EQ** | `20 Hz – 20 kHz` real-time curve, `110 Hz / 1 kHz / 4.5 kHz` (`±12 dB`), `HPF / LPF`, `180°` phase flip |
-| **Bluetooth Gain Match** | Custom `wireless_master_gain` curve matches raw BT loudness to Realtek/Dolby laptop speakers |
-| **Ear-Safe Protection** | Master cap (`15–200%`), hold-release **PeakGuard** (`-3 dB` day / `-15 dB` night), Windows volume pin |
-| **3D Soundstage & UI** | Interactive Three.js room (`Click` to solo), responsive down to `720×560`, Compact dock mode |
+| **2/3-Output Routing** | **Primary Output**, **Secondary Output**, and optional **Auxiliary Output** with inline double-click rename |
+| **Setup Profiles & Memory** | Save/switch complete speaker setups, guided **3-step first-run wizard**, auto-reconnect delay memory per device pair |
+| **Smart Delay & Sync** | `0–450 ms` per-channel delay (`±2 ms` steps), **Quick Sync** bar, smart Aux BT delay snap, drift lock (`±400 ppm`) |
+| **Per-Speaker Studio EQ** | `20 Hz – 20 kHz` gradient curve chart with gridlines & `HPF` badge, `110 Hz / 1 kHz / 4.5 kHz` (`±12 dB`), `180°` phase flip |
+| **Smart Volume Headroom** | Quiet inline `Win XX%` chip (`35–74%`), compact dismissible low-volume banner (`< 35%`), mute banner with `Unmute` |
+| **Ear-Safe Protection** | Master cap (`15–200%`), hold-release **PeakGuard** (`-3 dB` day / `-15 dB` night), deduplicated `Protected` summary |
+| **3D Studio Soundstage** | Three.js `ACESFilmic` room with per-driver floor waves, routing beams, damped orbit/zoom, `Reset View`, `SOLO` pill, Compact dock |
 | **Lightweight Tray Core** | `[X]` unloads WebView2 (deferred tray core), pauses GPU/IPC on minimize, `ICoreWebView2_19` trim |
 | **Native Auto-Updater** | Checks GitHub Releases via `WinHTTP`, verifies **SHA-256**, installs silently (`/P /UPDATE /R`) |
 

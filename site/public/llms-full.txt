@@ -8,7 +8,7 @@ The Rust audio engine captures audio with WASAPI loopback and writes it to a sha
 
 Auto-Align uses the default microphone to record calibration chirps played through assigned outputs. A matched filter estimates relative delay, subject to validation checks. Results depend on devices, placement, room acoustics and connection; sample-perfect synchronization is not guaranteed.
 
-VB-Audio Virtual Cable is recommended for system-wide capture. PhaseMiX also includes presets, a soundstage view, compact dock and tray operation. The updater checks GitHub releases and verifies downloads using SHA-256.
+VB-Audio Virtual Cable is recommended for system-wide capture. PhaseMiX includes a guided 3-step first-run setup wizard, saved setup profiles, auto-reconnect delay memory per device pair, hardware-neutral output labels with inline speaker rename, a live EQ curve chart with HPF badges, smart low-Windows-volume indicators, an upgraded interactive 3D studio stage with per-driver floor waves and click-to-solo, smooth dropdowns/drawers, a Quick Sync bar, compact dock mode, and quiet tray operation. The updater checks GitHub Releases and verifies downloads using SHA-256.
 
 ## Creator and links
 

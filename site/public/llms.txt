@@ -1,6 +1,6 @@
 # PhaseMiX
 
-> PhaseMiX is an open-source Windows application by Kuber Bassi for routing audio to multiple outputs and adjusting their timing.
+> PhaseMiX is an open-source Windows 10 and 11 audio application by Kuber Bassi for routing Windows audio to 2 or 3 outputs with per-device timing, EQ, saved setup profiles, a guided first-run wizard, and an interactive 3D studio stage.
 
 - Website: https://phasemix.kuberbassi.com/
 - Source and documentation: https://github.com/kuberbassi/PhaseMiX
