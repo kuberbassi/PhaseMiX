@@ -14,7 +14,7 @@ VB-Audio Virtual Cable is recommended for system-wide capture. PhaseMiX also inc
 
 Kuber Bassi builds software and developer projects. Learn more at https://kuberbassi.com/.
 
-- Website: https://kuberbassi.github.io/PhaseMiX/
+- Website: https://phasemix.kuberbassi.com/
 - Source and documentation: https://github.com/kuberbassi/PhaseMiX
 - Downloads: https://github.com/kuberbassi/PhaseMiX/releases/latest
 - License: GPL-3.0-only, see the repository for details.
